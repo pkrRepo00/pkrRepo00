@@ -1,40 +1,87 @@
 # Prompt Arch
 
-Prompt Arch is a monochrome prompt library with a local personal library and a Supabase-powered community archive.
+Prompt Arch is a personal prompt library with an optional, moderated Supabase community. The private library opens first and works without a network connection to Supabase. Your account is for sharing. It does not sync the library between browsers.
 
-## Features
-- **My Library:** local-only prompt library, search, collections, imports/exports, favorites and copying.
-- **Prompt types:** text, image, video, image-to-video, audio, AI agent, code, workflow, research, business, and other.
-- **Visual generation controls:** model/tool, aspect ratio, resolution, duration, FPS, visual style, camera movement, seed/parameters, and negative prompt.
-- **Preview media:** attach local image/video previews in My Library; community previews upload to Supabase Storage. Local previews use IndexedDB and stay on that browser/device.
-- **One-click templates:** photorealistic image, product photography, anime/concept art, cinematic video, image-to-video, character reference sheet, and AI agent/workflow.
-- **Tags and discovery:** suggested quick tags for visual prompts, type filters, full-text search across metadata, collections, favorites, grid/list views, and recent prompts.
-- **Complete copy:** copy actions preserve main prompt text and its model, aspect ratio, resolution, duration/FPS, style, camera, seed, and negative prompt when present.
-- **Community Prompts:** separate public searchable archive for approved prompts.
-- **Google sign-in:** Supabase Auth integration.
-- **Suggestion moderation:** community submissions enter a queue; only admins can publish, approve or reject.
-- **Bulk import/export:** local JSON/text import and export, plus admin JSON import for public prompts. Local binary preview files are not bundled into JSON exports.
+## Run locally
 
-## Static hosting
-The app is static HTML, CSS and JavaScript and can be hosted on Cloudflare Pages. The folder includes the root app files and `supabase/schema.sql` for the backend schema.
+Use Node.js 24 LTS and npm. Run commands from this directory, `Prompt_Arch` in the parent repository.
 
-## Configure
-1. Configure the Supabase project and run `supabase/schema.sql` in its SQL Editor.
-2. Set Supabase Google provider credentials in the dashboard; never commit an OAuth client secret or service-role key.
-3. Configure Supabase Auth URL settings for your deployed domain.
-4. Review the RLS policies and promote only your own trusted account to admin.
+```sh
+npm ci
+npm run dev
+```
 
-## Files
-- `index.html` — application shell
-- `styles.css` — styles and responsive layout
-- `app.js` — local prompt library
-- `cloud.js` — community archive, auth and moderation
-- `config.js` — public browser config (publishable key only)
-- `supabase/schema.sql` — tables, indexes, RLS policies, auth profile trigger, and media bucket policies
-- `supabase/migrations/20261020_visual_prompt_metadata.sql` — additive migration for visual-generation metadata
+Use the URL printed by Vite. Use localhost or HTTPS so that clipboard access and browser-generated IDs are available. For the optimized application, run `npm run build` and then `npm run preview`.
 
-## Security
-Only use the Supabase publishable/anon key in `config.js`. Never add a Google OAuth client secret, Supabase secret/service-role key, database password, or personal access token to this repository. RLS is the security boundary for public community writes.
+## Using the library
 
-## Site
-Live site: https://prompt-arch.pages.dev
+- Save a prompt with **New prompt**, paste a body or start from a template, then choose a collection. Model settings and the preview are optional. A fresh browser gets 12 editable examples. **Settings → Remove starter prompts** removes untouched examples, including starred ones. Editing an example makes it your own.
+- Write reusable fields like `{{audience}}`. Open the prompt, fill in any fields, and copy the result. Missing values remain as placeholders. Values stay in the dialog. The card’s **Copy** action copies the original prompt and its generation settings. In the dialog you can exclude settings.
+- Search matches all words across titles, content, tags, collections, types and settings. Select a tag to search for it. **Recent** shows the ten newest additions. **More** includes the less common prompt types and an untagged filter.
+- The star adds a favorite. The three-dot menu lets you edit, duplicate or delete. Select a collection to rename it or delete it. Deleting a collection moves its prompts to Uncategorized.
+- **Community** separates curated entries from member uploads. **Save to library** copies the text, tags and settings. Remote files stay remote. Sign in to submit for review. Sharing from a local prompt opens a separate public form with its text and settings. You must choose any media again to share it.
+- If the archive cannot load, the Curated tab offers seven built-in templates and a retry action. The community search and sort apply to loaded pages of 50 entries.
+- Use **Settings** or the sun or moon button to change theme. Keyboard shortcuts include `Ctrl/⌘ K` for search, `N` for a new prompt, `Ctrl/⌘ Enter` to save and `Esc` to close. Edited drafts ask before being discarded.
+
+## Data and portability
+
+Local records stay in `localStorage` under `prompt-arch-library-v1`. Preview files stay in the `media` store of the existing IndexedDB database `prompt-arch-media-v1`. The app accepts legacy arrays and objects with a prompts array. It writes version 3 on the next successful change. An unreadable library is preserved for recovery. A stale tab will ask you to reload before saving.
+
+**Export before changing domains, clearing site data or switching devices.** Storage belongs to one browser profile and origin. Anyone with access to that browser profile can read it. Keep secrets out of prompts and backups.
+
+Use **Import & export** for a JSON backup. Select **Include uploaded previews** to embed files as data URLs. Otherwise only text, metadata, built-in cover names, favorites and collections travel. The total backup limit is 48 MB including base64 encoding. Keep separate copies of large originals. Local images can be up to 5 MB and videos up to 20 MB. Browsers enforce their own storage quotas.
+
+Import JSON, plain text, Markdown, `.prompt` or `.prompts`. Import accepts up to 48 MB per selection and 12 MB per non-JSON file. Review the totals before merging. Matching title and content pairs are skipped. Invalid previews are counted as skipped while usable text is retained. Imported records and attachments get fresh IDs. Existing records are never overwritten. To restore from a backup to a fresh device, remove the starter prompts first if you want only your own library.
+
+Example JSON input
+
+```json
+{
+  "categories": ["Writing"],
+  "prompts": [
+    {
+      "title": "Shorten a draft",
+      "content": "Condense {{draft}} to 150 words for {{audience}}.",
+      "promptType": "Text",
+      "category": "Writing",
+      "tags": ["editing"]
+    }
+  ]
+}
+```
+
+## Verify changes
+
+```sh
+# If there is no system Chromium and no Playwright browser yet
+npx playwright install chromium
+npm run check
+```
+
+`npm run check` runs all three steps below. Set `CHROMIUM_PATH` for a custom Chromium executable. The test server listens only on 127.0.0.1 port 4191.
+
+| Command | Coverage |
+| --- | --- |
+| `npm test` | Import, compatibility, copy formatting, search, failed writes and database policies using an in-memory PostgreSQL instance |
+| `npm run build` | TypeScript checking for the app, configuration and tests, then a Vite production build in `dist/` |
+| `npm run test:e2e` | Playwright tests against the current build, including mobile layouts, keyboard actions, browser storage, clipboard, accessibility, headers and simulated Supabase HTTP responses |
+
+The PostgreSQL suite uses PGlite with stand-ins for Supabase's Auth and Storage schemas. Browser tests intercept cloud calls. They do not send email, upload to the production bucket or modify the hosted database. Complete the live checks in [DEPLOYMENT.md](DEPLOYMENT.md) for a release with community features.
+
+## Project map
+
+| Location | Responsibility |
+| --- | --- |
+| `src/main.tsx`, `src/Library.tsx` | Workspace, navigation, search, grid, list and main actions |
+| `src/Editor.tsx`, `src/ui.tsx`, `src/dialogs.tsx` | Editing, variable filling, copy controls, backups and accounts |
+| `src/model.ts`, `src/media.ts` | Validation, compatibility, serialization, search and IndexedDB |
+| `src/starters.ts`, `src/templates.ts`, `public/covers/` | Original example prompts, templates and WebP covers |
+| `src/Community.tsx`, `src/cloud.ts`, `src/config.ts` | On-demand community UI, Supabase client, auth, uploads and moderation |
+| `src/styles.css` | Theme tokens, responsive layouts, reduced-motion and focus styles |
+| `supabase/` | Fresh schema and incremental SQL upgrades |
+| `vite.config.ts`, `vercel.json` | Build validation, production headers and asset caching |
+| `tests/` | Unit, database and browser tests |
+
+## Deployment
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for Vercel settings, Supabase upgrades, provider callbacks, operations and rollback. Build from the app directory. Only `dist/` is public. Runtime fonts, cover art, icons and scripts are self-hosted. The editor and community code load on demand.

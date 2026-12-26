@@ -1,0 +1,622 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BookmarkPlus, CopyPlus, Ellipsis, Globe2, Pencil, Trash2, X } from 'lucide-react'
+import { Library, Sidebar, Topbar } from './Library'
+import { AccountDialog, CollectionForm, Confirm, Settings, Transfer, transferDownload } from './dialogs'
+import { Details, Popover } from './ui'
+import {
+  withCategories,
+  normalize,
+  persist,
+  readLibrary,
+  storageKey,
+  type Library as Data,
+  type Prompt,
+  type PublicPrompt,
+  type Sort,
+  type View,
+} from './model'
+import { getBlob, removeBlob, storeBlob } from './media'
+import { configured, url } from './config'
+import type { Account } from './cloud'
+import type { Draft, Mode } from './Editor'
+import '@fontsource-variable/geist'
+import './styles.css'
+const Editor = lazy(() => import('./Editor'))
+const Community = lazy(() => import('./Community'))
+
+function init() {
+  let raw = null
+  try {
+    raw = localStorage.getItem(storageKey)
+    return { raw, data: readLibrary(raw), failed: false }
+  } catch {
+    return { raw, data: { prompts: [], categories: [] }, failed: true }
+  }
+}
+function pref(key: string, value?: string) {
+  try {
+    if (value !== undefined) localStorage.setItem('pa-' + key, value)
+    return localStorage.getItem('pa-' + key)
+  } catch {
+    return null
+  }
+}
+function hasSession() {
+  try {
+    return (
+      !!localStorage.getItem('sb-' + new URL(url).hostname.split('.')[0] + '-auth-token') ||
+      new URLSearchParams(location.search).has('code')
+    )
+  } catch {
+    return false
+  }
+}
+type Panel =
+  | 'settings'
+  | 'account'
+  | 'transfer'
+  | 'bulk'
+  | 'collection'
+  | 'rename'
+  | 'remove'
+  | 'clear'
+  | 'delete'
+  | 'details'
+  | 'edit'
+function App() {
+  const [initial] = useState(init)
+  const raw = useRef(initial.raw)
+  const [data, setData] = useState<Data>(initial.data)
+  const [view, setView] = useState<View>('All prompts')
+  const [category, setCategory] = useState('')
+  const [query, search] = useState('')
+  const [type, filter] = useState('')
+  const [sort, order] = useState<Sort>('Last edited')
+  const [list, setList] = useState(() => pref('view') === 'list')
+  const [theme, setTheme] = useState(() => (pref('theme') === 'light' ? 'light' : 'dark'))
+  const [drawer, setDrawer] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const [panel, setPanel] = useState<Panel>()
+  const [draft, setDraft] = useState<Draft>()
+  const [selected, select] = useState<Prompt | PublicPrompt>()
+  const [notice, setNotice] = useState('')
+  const [account, setAccount] = useState<Account | null>(null)
+  const [connect, setConnect] = useState(hasSession)
+  const [refresh, setRefresh] = useState(0)
+  const [stale, setStale] = useState(false)
+  const cloud = view === 'Community'
+  const { prompts, categories } = data
+  const active = category
+    ? prompts.filter((p) => p.category === category)
+    : view === 'Favorites'
+      ? prompts.filter((p) => p.favorite)
+      : view === 'Recent'
+        ? prompts.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10)
+        : prompts
+  const starterCount = prompts.filter((p) => p.starter).length
+
+  const toggleDrawer = useCallback(() => setDrawer((d) => !d), [])
+  function toggleTheme() {
+    const value = theme === 'light' ? 'dark' : 'light'
+    setTheme(value)
+    pref('theme', value)
+  }
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document
+      .querySelector('meta[name=theme-color]')
+      ?.setAttribute('content', theme === 'dark' ? '#101113' : '#f6f7f8')
+  }, [theme])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 4000)
+    return () => clearTimeout(timer)
+  }, [notice])
+  useEffect(() => {
+    if (!connect || !configured) return
+    let live = true,
+      stop: (() => void) | undefined
+    import('./cloud')
+      .then((api) => {
+        if (live) stop = api.subscribe(setAccount, setNotice)
+      })
+      .catch(() => setNotice('Community service unavailable'))
+    return () => {
+      live = false
+      stop?.()
+    }
+  }, [connect])
+  useEffect(() => {
+    function sync(e: StorageEvent) {
+      if (!e.key || e.key === storageKey) setStale(true)
+    }
+    function resize() {
+      if (window.innerWidth > 850) setDrawer(false)
+    }
+    window.addEventListener('storage', sync)
+    window.addEventListener('resize', resize)
+    return () => {
+      window.removeEventListener('storage', sync)
+      window.removeEventListener('resize', resize)
+    }
+  }, [])
+  function show(next?: Panel) {
+    setDrawer(false)
+    setPanel(next)
+    if (next === 'account') setConnect(true)
+  }
+  const close = () => {
+    show()
+    setDraft(undefined)
+    select(undefined)
+  }
+  function navigate(next: View, c = '') {
+    setView(next)
+    setCategory(c)
+    search('')
+    filter('')
+    setDrawer(false)
+    order(next === 'Recent' || next === 'Community' ? 'Newest first' : 'Last edited')
+    if (next === 'Community') setConnect(true)
+    window.scrollTo(0, 0)
+  }
+  function done(s: string) {
+    close()
+    setNotice(s)
+  }
+  function commit(lib: Data) {
+    if (initial.failed) throw Error('Library unavailable. Your previous data has been preserved.')
+    try {
+      raw.current = persist(lib, raw.current, localStorage)
+    } catch (e) {
+      if (e instanceof Error && !(e instanceof DOMException)) throw e
+      throw Error('Could not save. Check browser storage permissions and free space.')
+    }
+    setData(lib)
+  }
+  function change(lib: Data, s: string) {
+    commit(lib)
+    navigate('All prompts')
+    done(s)
+  }
+
+  function edit(mode: Mode = 'create', p?: Prompt) {
+    const now = new Date().toISOString()
+    const item =
+      mode === 'edit' && p
+        ? p
+        : normalize({
+            ...p,
+            id: crypto.randomUUID(),
+            title: p ? (p.title + ' (copy)').slice(0, 120) : '',
+            createdAt: now,
+            updatedAt: now,
+            category: p?.category || category || 'Uncategorized',
+            favorite: !cloud && view === 'Favorites',
+            starter: false,
+            promptType: p?.promptType || (type && type !== 'Untagged' ? type : 'Text'),
+          })
+    setDraft({ mode, item: p ? item : { ...item, title: '' } })
+    show('edit')
+  }
+  function share(p: Prompt) {
+    // Copy text and settings only. Any upload must be chosen again in the public form.
+    const item = normalize({
+      ...p,
+      id: '',
+      mediaId: '',
+      mediaType: '',
+      cover: '',
+      starter: false,
+      favorite: false,
+    })
+    setDraft({ item, mode: account?.admin ? 'publish' : 'submit' })
+    show('edit')
+  }
+  function create() {
+    if (!cloud) edit()
+    else if (!account) show('account')
+    else edit(account.admin ? 'publish' : 'submit')
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (panel || drawer || e.isComposing) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        document.querySelector<HTMLButtonElement>('.mobile-find')?.click()
+        document.getElementById('find')?.focus()
+      } else if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 'n' &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName || '')
+      ) {
+        e.preventDefault()
+        create()
+      }
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  })
+  async function save(p: Prompt, file: File | null) {
+    if (!draft) return
+    if (draft.mode === 'submit' || draft.mode === 'publish') {
+      if (!account || (draft.mode === 'publish') !== account.admin)
+        throw Error('Sign-in changed. Reopen the editor to continue.')
+      const { contribute } = await import('./cloud')
+      await contribute(p, file, account)
+      setRefresh((r) => r + 1)
+      done(account.admin ? 'Prompt published' : 'Sent for review')
+      return
+    }
+    const previous = prompts.find((item) => item.id === p.id)
+    const blob = file || (draft.mode === 'duplicate' && p.mediaId ? await getBlob(p.mediaId) : null)
+    if (blob) {
+      p.mediaId = crypto.randomUUID()
+      await storeBlob(p.mediaId, blob)
+    } else if (draft.mode === 'duplicate') p.mediaId = ''
+    const next = previous ? prompts.map((i) => (i === previous ? p : i)) : [p, ...prompts]
+    try {
+      commit(withCategories(next, categories))
+    } catch (e) {
+      if (blob) await removeBlob(p.mediaId).catch(() => {})
+      throw e
+    }
+    if (
+      previous?.mediaId &&
+      previous.mediaId !== p.mediaId &&
+      !next.some((i) => i.mediaId === previous.mediaId)
+    )
+      void removeBlob(previous.mediaId).catch(() => {})
+    if (!previous) {
+      if (category && p.category !== category) navigate('All prompts')
+      else {
+        search('')
+        filter('')
+        order(view === 'Recent' ? 'Newest first' : 'Last edited')
+      }
+      window.scrollTo(0, 0)
+    } else if (category === 'Uncategorized' && !next.some((i) => i.category === category))
+      navigate('All prompts')
+    done(previous ? 'Changes saved' : 'Prompt saved')
+  }
+  function savePublic(p: PublicPrompt) {
+    if (prompts.some((item) => item.content === p.content && item.title === p.title)) {
+      done('Already in your library')
+      return
+    }
+    const now = new Date().toISOString()
+    const item = normalize({ ...p, id: '', mediaType: '', createdAt: now, updatedAt: now })
+    try {
+      commit(withCategories([item, ...prompts], categories))
+      done(p.mediaUrl ? 'Prompt saved without the public media' : 'Saved to your library')
+    } catch (e) {
+      done((e as Error).message)
+    }
+  }
+  function saveCategory(name: string) {
+    if (
+      !name ||
+      [...categories, 'Uncategorized'].some(
+        (c) => c.toLowerCase() === name.toLowerCase() && !(panel === 'rename' && category === c),
+      )
+    )
+      throw Error('Use a unique collection name.')
+    const rename = panel === 'rename'
+    commit({
+      categories: rename ? categories.map((c) => (c === category ? name : c)) : [...categories, name],
+      prompts: rename
+        ? prompts.map((p) => (p.category === category ? { ...p, category: name, starter: false } : p))
+        : prompts,
+    })
+    navigate('Collection', name)
+    done(rename ? 'Collection renamed' : 'Collection created')
+  }
+  const shared = {
+    query,
+    search,
+    type,
+    filter,
+    list,
+    toggle: (v: boolean) => {
+      setList(v)
+      pref('view', v ? 'list' : 'grid')
+    },
+    sort,
+    order,
+  }
+  function open(p: Prompt) {
+    select(p)
+    show('details')
+  }
+  const space = !!category && category !== 'Uncategorized'
+  return (
+    <div className={'shell' + (collapsed ? ' collapsed' : '')}>
+      <Sidebar
+        view={view}
+        category={category}
+        categories={categories}
+        prompts={prompts}
+        navigate={navigate}
+        add={() => show('collection')}
+        settings={() => show('settings')}
+        transfer={() => show('transfer')}
+        account={() => show('account')}
+        email={account?.email}
+        open={drawer}
+        toggle={toggleDrawer}
+      />
+      <main inert={drawer}>
+        <Topbar
+          theme={theme}
+          toggleTheme={toggleTheme}
+          query={query}
+          search={search}
+          sidebar={() => (window.innerWidth <= 850 ? toggleDrawer() : setCollapsed((v) => !v))}
+          sidebarOpen={window.innerWidth <= 850 ? drawer : !collapsed}
+          create={create}
+          cloud={cloud}
+        />
+        <div className="content">
+          {initial.failed && (
+            <p className="banner" role="alert">
+              Unable to read the local library. Saving is disabled to preserve your data.{' '}
+              {initial.raw && (
+                <button onClick={() => transferDownload(initial.raw!)}>Download original data</button>
+              )}
+            </p>
+          )}
+          {stale && (
+            <p className="banner" role="alert">
+              Your library changed in another tab.{' '}
+              <button onClick={() => location.reload()}>Reload library</button>
+            </p>
+          )}
+          {cloud ? (
+            <Suspense fallback={<p>Loading community…</p>}>
+              <Community
+                key={account?.admin ? 'admin' : 'public'}
+                {...shared}
+                account={account}
+                open={open}
+                save={savePublic}
+                bulk={() => show('bulk')}
+                refresh={refresh}
+                notice={setNotice}
+              />
+            </Suspense>
+          ) : (
+            <Library
+              {...shared}
+              prompts={active}
+              title={category || view}
+              heading={
+                space && (
+                  <Popover label="Manage collection" className="icon" button={<Ellipsis />} align="left">
+                    <button onClick={() => show('rename')}>
+                      <Pencil />
+                      Rename
+                    </button>
+                    <button className="red" onClick={() => show('remove')}>
+                      <Trash2 />
+                      Delete collection
+                    </button>
+                  </Popover>
+                )
+              }
+              actions={{
+                open,
+                star: (p) => {
+                  try {
+                    commit({
+                      ...data,
+                      prompts: prompts.map((i) => (i === p ? { ...i, favorite: !i.favorite } : i)),
+                    })
+                  } catch (e) {
+                    setNotice((e as Error).message)
+                  }
+                },
+                menu: (p) => (
+                  <>
+                    <button onClick={() => edit('edit', p)}>
+                      <Pencil />
+                      Edit
+                    </button>
+                    <button onClick={() => edit('duplicate', p)}>
+                      <CopyPlus />
+                      Duplicate
+                    </button>
+                    {account && (
+                      <button onClick={() => share(p)}>
+                        <Globe2 />
+                        Share publicly…
+                      </button>
+                    )}
+                    <button
+                      className="red"
+                      onClick={() => {
+                        select(p)
+                        show('delete')
+                      }}
+                    >
+                      <Trash2 />
+                      Delete
+                    </button>
+                  </>
+                ),
+              }}
+              empty={
+                view === 'Favorites' ? (
+                  <>
+                    <h2>No favorites yet</h2>
+                    <p>Use the star on a prompt to keep it here.</p>
+                    <button className="secondary" onClick={() => navigate('All prompts')}>
+                      Browse library
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h2>{category ? 'This collection is empty' : 'Your library is empty'}</h2>
+                    <p>Save a prompt here or import a library from your device.</p>
+                    <button className="secondary" onClick={create}>
+                      Create a prompt
+                    </button>
+                    <button className="link" onClick={() => show('transfer')}>
+                      Import prompts
+                    </button>
+                  </>
+                )
+              }
+            />
+          )}
+        </div>
+      </main>
+      {panel === 'edit' && draft && (
+        <Suspense
+          fallback={
+            <span role="status" className="toast">
+              Opening editor…
+            </span>
+          }
+        >
+          <Editor
+            {...draft}
+            categories={
+              cloud
+                ? [
+                    'Writing',
+                    'Development',
+                    'Creative',
+                    'Research',
+                    'Productivity',
+                    'AI agents',
+                    'Automations',
+                    'Image generation',
+                    'Video generation',
+                    'Audio & voice',
+                    'Other',
+                  ]
+                : categories
+            }
+            close={close}
+            save={save}
+          />
+        </Suspense>
+      )}
+      {panel === 'details' && selected && (
+        <Details
+          p={selected}
+          close={close}
+          actions={
+            'source' in selected ? (
+              selected.source !== 'prompt_suggestions' && (
+                <button className="secondary" onClick={() => savePublic(selected)}>
+                  <BookmarkPlus />
+                  Save to library
+                </button>
+              )
+            ) : (
+              <button className="secondary" onClick={() => edit('edit', selected)}>
+                <Pencil />
+                Edit
+              </button>
+            )
+          }
+        />
+      )}
+      {panel === 'account' && <AccountDialog account={account} close={close} done={done} />}
+      {panel === 'transfer' && <Transfer library={data} close={close} apply={change} />}
+      {panel === 'bulk' && account?.admin && (
+        <Transfer
+          library={data}
+          close={close}
+          apply={change}
+          adminPublish={async (items) => {
+            const { bulkPublish } = await import('./cloud')
+            await bulkPublish(items, account)
+            setRefresh((r) => r + 1)
+            done('Published ' + items.length + ' prompts')
+          }}
+        />
+      )}
+      {panel === 'settings' && (
+        <Settings
+          close={close}
+          theme={theme}
+          toggle={toggleTheme}
+          exampleCount={starterCount}
+          remove={() => show('clear')}
+        />
+      )}
+      {(panel === 'collection' || panel === 'rename') && (
+        <CollectionForm close={close} name={panel === 'rename' ? category : ''} save={saveCategory} />
+      )}
+      {panel === 'clear' && (
+        <Confirm
+          close={close}
+          title="Remove starter prompts?"
+          body="This removes the built-in examples, including starred examples. Prompts you edited or created will stay."
+          danger
+          label="Remove starters"
+          action={() =>
+            change({ ...data, prompts: prompts.filter((p) => !p.starter) }, 'Starter prompts removed')
+          }
+        />
+      )}
+      {panel === 'remove' && (
+        <Confirm
+          close={close}
+          title="Delete collection?"
+          body={'Prompts in “' + category + '” will move to Uncategorized.'}
+          danger
+          label="Delete collection"
+          action={() =>
+            change(
+              {
+                categories: categories.filter((c) => c !== category),
+                prompts: prompts.map((p) =>
+                  p.category === category ? { ...p, category: 'Uncategorized' } : p,
+                ),
+              },
+              'Collection deleted',
+            )
+          }
+        />
+      )}
+      {panel === 'delete' && selected && (
+        <Confirm
+          close={close}
+          title="Delete prompt?"
+          body={'“' + selected.title + '” and its preview will be removed from this device.'}
+          danger
+          label="Delete prompt"
+          action={() => {
+            const next = prompts.filter((p) => p.id !== selected.id)
+            commit({ ...data, prompts: next })
+            if (selected.mediaId && !next.some((p) => p.mediaId === selected.mediaId))
+              void removeBlob(selected.mediaId).catch(() => {})
+            if (category === 'Uncategorized' && active.length === 1) navigate('All prompts')
+            done('Prompt deleted')
+          }}
+        />
+      )}
+      {notice && (
+        <div role="status" className="toast">
+          {notice}
+          <button className="icon" aria-label="Dismiss notification" onClick={() => setNotice('')}>
+            <X />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+// Keep legacy Pages links on the existing canonical Vercel origin, including OAuth callbacks.
+if (location.hostname === 'prompt-arch.pages.dev') {
+  const target = new URL(location.href)
+  target.host = 'prompt-arch-orpin.vercel.app'
+  target.protocol = 'https:'
+  location.replace(target.href)
+} else createRoot(document.getElementById('root')!).render(<App />)

@@ -1,0 +1,183 @@
+import { createClient } from '@supabase/supabase-js'
+import { url, key, configured } from './config'
+import { normalize, type Prompt, type PublicPrompt } from './model'
+import { checkMedia } from './media'
+
+const db = configured
+  ? createClient(url, key, {
+      auth: { flowType: 'pkce', persistSession: true, detectSessionInUrl: true },
+      global: {
+        fetch: (input, init) =>
+          fetch(input, {
+            ...init,
+            signal: AbortSignal.any([AbortSignal.timeout(20000), ...(init?.signal ? [init.signal] : [])]),
+          }),
+      },
+    })
+  : null
+function client() {
+  if (!db) throw Error('Community access is not configured. Your local library is available.')
+  return db
+}
+export type Account = { id: string; email: string; admin: boolean }
+export function subscribe(onChange: (a: Account | null) => void, warn: (message: string) => void) {
+  let revision = 0
+  const subscription = client().auth.onAuthStateChange((_event, session) => {
+    const current = ++revision
+    const user = session?.user
+    if (!user) {
+      onChange(null)
+      return
+    }
+    const account = { id: user.id, email: user.email || 'Signed in', admin: false }
+    onChange(account)
+    // Keep database operations outside the Supabase auth callback.
+    setTimeout(async () => {
+      if (current !== revision) return
+      const { data, error } = await client().from('profiles').select('role').eq('id', user.id).maybeSingle()
+      if (current !== revision) return
+      if (error) warn('Could not load your role. Sign in again to retry.')
+      if (data?.role === 'admin') onChange({ ...account, admin: true })
+    }, 0)
+  })
+  return () => {
+    revision++
+    subscription.data.subscription.unsubscribe()
+  }
+}
+export async function authenticate(
+  mode: 'login' | 'signup' | 'google' | 'logout',
+  email = '',
+  password = '',
+) {
+  const { auth } = client()
+  const redirectTo = location.origin + '/'
+  if (mode === 'google') {
+    // Verify the provider is available before sending the user away from the library.
+    const response = await fetch(url + '/auth/v1/settings', {
+      headers: { apikey: key },
+      signal: AbortSignal.timeout(6000),
+    })
+    if (!response.ok || !(await response.json()).external?.google)
+      throw Error('Google sign-in is unavailable. Try again later or use email.')
+    const { error } = await auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })
+    if (error) throw error
+    return
+  }
+  if (mode === 'logout') {
+    const { error } = await auth.signOut({ scope: 'local' })
+    if (error) throw error
+    return
+  }
+  const { data, error } =
+    mode === 'signup'
+      ? await auth.signUp({ email, password, options: { emailRedirectTo: redirectTo } })
+      : await auth.signInWithPassword({ email, password })
+  if (error) throw error
+  return !!data.session
+}
+const fields =
+  'id,title,content,category,prompt_type,tags,media_url,media_type,model_name,aspect_ratio,resolution,duration_seconds,fps,style,negative_prompt,seed,camera_movement,created_at'
+function toPublic(row: Record<string, unknown>, source: PublicPrompt['source']): PublicPrompt {
+  const raw = String(row.media_url || '')
+  const prefix = url + '/storage/v1/object/public/prompt-media/'
+  let mediaUrl = ''
+  try {
+    const parsed = new URL(raw)
+    if (parsed.href.startsWith(prefix)) mediaUrl = parsed.href
+  } catch {
+    /* No valid preview for this prompt. */
+  }
+  return { ...normalize(row), source, mediaUrl }
+}
+export async function browse(source: PublicPrompt['source'], pending: boolean, start = 0) {
+  const { data, error } = await client()
+    .from(source)
+    .select(fields)
+    .eq('status', pending ? 'pending' : 'published')
+    .order('created_at', { ascending: pending })
+    .order('id')
+    .range(start, start + 49)
+    .abortSignal(AbortSignal.timeout(9000))
+  if (error) throw Error('Could not reach the community archive. Check your connection and try again.')
+  const prompts = data.map((item) => toPublic(item, source))
+  const paths = data
+    .map((row) => String(row.media_url || ''))
+    .filter((path) => /^private:[a-f0-9-]{36}\/[a-f0-9-]{36}\.[a-z]+$/.test(path))
+    .map((s) => s.slice(8))
+  if (paths.length) {
+    const { data: links } = await client().storage.from('prompt-previews').createSignedUrls(paths, 3600)
+    const urls = new Map(links?.filter((l) => l.signedUrl).map((l) => [l.path, l.signedUrl]))
+    for (const [i, row] of data.entries()) {
+      if (String(row.media_url).startsWith('private:'))
+        prompts[i].mediaUrl = urls.get(String(row.media_url).slice(8)) || ''
+    }
+  }
+  return prompts
+}
+function payload(p: Prompt, userId: string) {
+  if (p.content.length > 50000 || !p.content.trim())
+    throw Error('Public prompts must contain 1 to 50,000 characters.')
+  return {
+    title: p.title,
+    content: p.content,
+    category: p.category,
+    prompt_type: p.promptType,
+    tags: p.tags,
+    model_name: p.modelName || null,
+    aspect_ratio: p.aspectRatio || null,
+    resolution: p.resolution || null,
+    duration_seconds: p.durationSeconds ? Number(p.durationSeconds) : null,
+    fps: p.fps ? Number(p.fps) : null,
+    style: p.style || null,
+    negative_prompt: p.negativePrompt || null,
+    seed: p.seed || null,
+    camera_movement: p.cameraMovement || null,
+    created_by: userId,
+  }
+}
+export async function contribute(p: Prompt, file: File | null, account: Account) {
+  const row = payload(p, account.id)
+  const bucket = client().storage.from('prompt-previews')
+  let path = '',
+    media_url: string | null = null
+  if (file) {
+    checkMedia(file, true)
+    path = account.id + '/' + crypto.randomUUID() + '.' + file.type.split('/')[1]
+    const { error } = await bucket.upload(path, file, { contentType: file.type })
+    if (error) throw Error('Could not upload this preview. Check your connection or select another file.')
+    media_url = 'private:' + path
+  }
+  const { error } = await client()
+    .from(account.admin ? 'prompts' : 'community_prompts')
+    .insert({
+      ...row,
+      status: account.admin ? 'published' : 'pending',
+      media_url,
+      media_type: file?.type || null,
+    })
+  if (error) {
+    if (path) await bucket.remove([path])
+    throw Error('Could not submit this prompt. Check your sign-in and try again.')
+  }
+}
+export async function bulkPublish(items: Prompt[], account: Account) {
+  if (!account.admin) throw Error('Admin access required.')
+  const { error } = await client()
+    .from('prompts')
+    .insert(items.map((p) => ({ ...payload(p, account.id), status: 'published' })))
+  if (error) throw Error('Import failed. Check the prompt fields and sign-in before retrying.')
+}
+export async function moderate(item: PublicPrompt, approve: boolean) {
+  const { error } =
+    item.source === 'prompt_suggestions'
+      ? await client().rpc('review_prompt_suggestion', { suggestion_id: item.id, approve })
+      : await client()
+          .from('community_prompts')
+          .update({ status: approve ? 'published' : 'hidden', updated_at: new Date().toISOString() })
+          .eq('id', item.id)
+          .eq('status', 'pending')
+          .select('id')
+          .single()
+  if (error) throw Error('Review failed. Refresh the queue and check your permissions.')
+}

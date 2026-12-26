@@ -1,0 +1,81 @@
+# Prompt Arch release guide
+
+The web app builds to static assets for Vercel. Supabase hosts authentication, database policies and media. There is no Vercel function or server secret in this project. A static deployment alone supports the private library. Community access requires an active, configured Supabase project.
+
+## 1. Choose the backend
+
+The original project URL and its browser publishable key remain in `src/config.ts` for compatibility. The connected project was inactive during development. Check its current status in Supabase before releasing community features. Restoring the project, changing production data and configuring provider accounts are separate operator actions.
+
+For another project, set both values in Vercel's environment settings and redeploy. Set them in `.env.local` for local testing. Use separate, non-production Supabase projects for development and previews if you want to isolate writes. Without overrides, any connected build uses the original project.
+
+| Environment variable | Value |
+| --- | --- |
+| `VITE_SUPABASE_URL` | The HTTPS project origin in the form `https://PROJECT_REF.supabase.co`, without a trailing slash |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | The project's `sb_publishable_` browser key |
+
+Every `VITE_` value is public. Never add a database password, secret key, service-role token or Google client secret. The build rejects incomplete or incorrectly shaped overrides. The standard hosted Supabase domain is required by the client and content security policy.
+
+## 2. Initialize or upgrade Supabase
+
+Check your project reference and database backups before applying SQL. Test first on a staging copy with representative data. Use a privileged Supabase SQL Editor session.
+
+**New project** — run [supabase/schema.sql](supabase/schema.sql) once. It includes the current changes, the Auth profile trigger, Storage buckets and row-level security.
+
+**Existing Prompt Arch project** — confirm that `profiles`, `prompts` and `prompt_suggestions` exist. Check which of these updates have already been applied. Run missing scripts in order.
+
+1. [Visual metadata](supabase/migrations/20261020_visual_prompt_metadata.sql)
+2. [Community tables and policies](supabase/migrations/20261020_prompt_arch_community_security.sql)
+3. [Archive access, moderation and private previews](supabase/migrations/20261226162528_archive_access_and_review.sql)
+
+The first two historical files share a date prefix. Use their individual SQL files in the order above if the project lacks a Supabase CLI migration baseline. Do not rerun the older community policies over the latest update.
+
+The current upgrade disables new writes to the legacy suggestions table and old public upload bucket. It keeps existing public media URLs. Coordinate it with the client rollout since older clients cannot upload to the new bucket. The PostgreSQL tests run the fresh schema, the historical updates, then the latest upgrade in sequence.
+
+### Authentication and roles
+
+1. Enable email authentication and Google in Supabase Auth. Configure sender delivery, confirmation requirements, rate limits and abuse controls in the provider dashboard. Keep the Google OAuth secret in Supabase.
+2. Register the callback shown by Supabase in Google's OAuth client, normally `https://PROJECT_REF.supabase.co/auth/v1/callback`.
+3. Set Supabase Site URL to the production HTTPS origin. Add the exact app return URLs, including the trailing slash, to the Auth redirect allowlist. Include only trusted origins. The existing Vercel origin was `https://prompt-arch-orpin.vercel.app/`. The client returns to the origin that started the PKCE flow. Complete email confirmation in the same browser. Legacy `prompt-arch.pages.dev` requests are redirected to that original Vercel domain. Review that hostname in `src/main.tsx` before changing the production domain.
+4. Sign in once with the intended administrator account. Verify its user UUID in Auth, then grant the role in SQL using the verified UUID. Existing accounts created before the trigger may need a profile row.
+
+```sql
+insert into public.profiles (id, role)
+select id, 'admin' from auth.users where id = '<verified-user-uuid>'::uuid
+on conflict (id) do update set role = excluded.role;
+```
+
+Sign out and back in to reload the role. Revoke the role by setting it back to `user` in a privileged session. Access is checked in PostgreSQL, independent of what controls appear in the client. Leave the `private` schema outside the exposed API schemas.
+
+### Moderation and media
+
+- Anonymous users can read published entries. The database binds member submissions to the authenticated author, sets status to pending and restricts preview references to that user's folder. A moderator can publish or hide them. The legacy review function runs with caller privileges and resolves an item in one transaction.
+- Administrators can publish curated entries directly. **Import public JSON** confirms before publication, skips exact duplicates within that file, and excludes media. It sends one insert request. Split large imports into smaller files if the provider rejects the payload. Check the archive before retrying an interrupted request.
+- The private `prompt-previews` bucket accepts JPEG, PNG, WebP, GIF, MP4, WebM and QuickTime up to 25 MB. Owners and moderators have access during review. Published entries permit signed read URLs for one hour. Refresh the feed to obtain fresh URLs. Previously issued URLs can remain usable until expiry. Previously public files in `prompt-media` are still public by URL.
+- Hidden submissions and failed upload cleanups can leave stored media. Monitor Storage usage, review unreferenced objects and remove them through Supabase Storage after verifying ownership and references. Back up Storage separately from the database.
+
+## 3. Build and deploy on Vercel
+
+| Project setting | Value |
+| --- | --- |
+| Root Directory | `Prompt_Arch` in the original repository, or the directory containing this guide for the standalone source |
+| Framework Preset | Vite |
+| Node.js | 24.x |
+| Install Command | `npm ci` |
+| Build Command | `npm run build` |
+| Output Directory | `dist` |
+
+Run `npm run check` before releasing. Import the repository with these settings, or use an authorized Vercel CLI session from the app directory. Verify the project and team before creating a preview. The checked-in `vercel.json` sets the build options and security headers. Hashed assets are immutable for a year. Cover files have a one-day cache lifetime.
+
+The application runs at the origin root. Keep the same production origin to retain access to existing browser storage. Moving the app between hosts requires exporting and importing each private library. Cloud preview data is separate from the production browser origin.
+
+## 4. Live release checks
+
+1. In a fresh browser, load the production candidate, check response headers, create a prompt and reload. Confirm that the personal library still opens when the backend is unavailable. Download and reimport a backup containing a preview.
+2. As a guest, verify both feeds and save one approved prompt to the local library. Verify that pending records are absent.
+3. Test email and Google in staging. Verify the callback returns to the expected origin, then sign out. With a normal account, submit a harmless prompt and image. Verify that a separate guest browser cannot view the submission.
+4. With a moderator account, review the full text and preview. Approve the test entry and confirm guest visibility. Reject another test entry and verify that it stays hidden. Check provider logs for failed sign-ins, blocked reads and failed uploads.
+5. Promote only after the checks pass. Monitor Vercel build status, Auth errors, database request volume and Storage usage. Run Supabase's database advisors on the actual hosted project.
+
+## Rollback
+
+Retain the previous Vercel deployment and a verified database and Storage backup. Roll back the frontend through Vercel if required. Keep the new access policies active and pause community uploads during an incompatible client rollback. Review any database rollback separately to avoid losing post-release submissions or reopening public upload access. Export private libraries with previews before downgrading. Older clients can discard new cover and starter fields on write.

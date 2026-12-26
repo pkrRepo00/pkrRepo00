@@ -1,0 +1,406 @@
+import { useState } from 'react'
+import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronRight, LogOut, Trash2 } from 'lucide-react'
+import { backup, mergeFiles, type Library, type Prompt } from './model'
+import type { Account } from './cloud'
+import { configured } from './config'
+import { removeBlob, storeBlob } from './media'
+import { Modal } from './ui'
+type Close = { close: () => void }
+
+export function Confirm({
+  title,
+  body,
+  label,
+  action,
+  close,
+  danger = false,
+}: Close & {
+  title: string
+  body: string
+  label: string
+  action: () => void | Promise<void>
+  danger?: boolean
+}) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  return (
+    <Modal title={title} close={close} locked={busy}>
+      <div className="scrollable">
+        <p>{body}</p>
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <footer>
+        <button className="secondary" disabled={busy} onClick={close}>
+          Cancel
+        </button>
+        <button
+          className={danger ? 'danger' : 'primary'}
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            try {
+              await action()
+            } catch (e) {
+              setBusy(false)
+              if (e instanceof Error) setError(e.message)
+            }
+          }}
+        >
+          {busy ? 'Working…' : label}
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+export function CollectionForm({
+  close,
+  name = '',
+  save,
+}: Close & { name?: string; save: (value: string) => void }) {
+  const [value, setValue] = useState(name)
+  const [error, setError] = useState('')
+  return (
+    <Modal title={name ? 'Rename collection' : 'New collection'} close={close}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          try {
+            save(value.trim())
+          } catch (err) {
+            if (err instanceof Error) setError(err.message)
+          }
+        }}
+      >
+        <div className="scrollable">
+          <label>
+            Collection name
+            <input
+              data-focus
+              required
+              value={value}
+              maxLength={32}
+              placeholder="e.g. Social campaigns"
+              onChange={(e) => setValue(e.target.value)}
+            />
+          </label>
+          {error && <p role="alert">{error}</p>}
+        </div>
+        <footer>
+          <button type="button" className="secondary" onClick={close}>
+            Cancel
+          </button>
+          <button className="primary" disabled={!value.trim()}>
+            {name ? 'Save changes' : 'Create collection'}
+          </button>
+        </footer>
+      </form>
+    </Modal>
+  )
+}
+export function transferDownload(content: string) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
+  link.download = 'prompt-arch-' + new Date().toISOString().slice(0, 10) + '.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 3000)
+}
+export function Transfer({
+  library,
+  close,
+  apply,
+  adminPublish,
+}: Close & {
+  library: Library
+  apply: (lib: Library, message: string) => void
+  adminPublish?: (items: Prompt[]) => Promise<void>
+}) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [includeFiles, include] = useState(false)
+  async function download() {
+    setBusy(true)
+    setError('')
+    try {
+      transferDownload(await backup(library, includeFiles))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to prepare this backup.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const [pending, setPending] = useState<Awaited<ReturnType<typeof mergeFiles>>>()
+  return (
+    <Modal title={adminPublish ? 'Import public prompts' : 'Import & export'} close={close} locked={busy}>
+      <div className="scrollable">
+        {adminPublish ? (
+          <p>
+            Publishing a JSON file adds every valid entry to the public curated archive. Only import material
+            you have permission to share. Preview files and links are excluded.
+          </p>
+        ) : (
+          <>
+            <h3>Export library</h3>
+            <p>Save prompts, favorites, collections and generation settings as JSON.</p>
+            {library.prompts.some((p) => p.mediaId) && (
+              <label className="check">
+                <input type="checkbox" checked={includeFiles} onChange={(e) => include(e.target.checked)} />
+                Include uploaded previews (48 MB total backup limit)
+              </label>
+            )}
+            <button disabled={busy} className="secondary" onClick={download}>
+              <ArrowDownToLine />
+              Export JSON
+            </button>
+            <hr />
+            <h3>Import prompts</h3>
+            <p>
+              Merge JSON, Markdown, TXT or .prompt files. Existing prompts are kept. Identical titles and
+              content are skipped.
+            </p>
+          </>
+        )}
+        <label className="secondary">
+          <ArrowUpFromLine />
+          Choose files
+          <input
+            type="file"
+            className="sr"
+            disabled={busy}
+            multiple={!adminPublish}
+            accept={adminPublish ? '.json' : '.json,.md,.txt,.prompt,.prompts'}
+            onChange={async (e) => {
+              const files = Array.from(e.target.files || [])
+              e.target.value = ''
+              if (!files.length) return
+              setError('')
+              setPending(undefined)
+              setBusy(true)
+              try {
+                const result = await mergeFiles(
+                  adminPublish ? { prompts: [], categories: [] } : library,
+                  files,
+                  !adminPublish,
+                )
+                if (
+                  !result.count &&
+                  result.library.categories.length === (adminPublish ? 0 : library.categories.length)
+                )
+                  throw Error('No new prompts or collections found. Check for duplicates or invalid files.')
+                setPending(result)
+              } catch (e) {
+                if (e instanceof Error) setError(e.message)
+              } finally {
+                setBusy(false)
+              }
+            }}
+          />
+        </label>
+        {pending && (
+          <p role="status">
+            {pending.count} {pending.count === 1 ? 'prompt' : 'prompts'} ready · {pending.attachments.size}{' '}
+            {pending.attachments.size === 1 ? 'preview' : 'previews'} · {pending.skipped} skipped
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </div>
+      <footer>
+        <button className="secondary" disabled={busy} onClick={close}>
+          Close
+        </button>
+        <button
+          className="primary"
+          disabled={busy || !pending || (!!adminPublish && !pending.count)}
+          onClick={async () => {
+            if (!pending) return
+            setBusy(true)
+            try {
+              if (adminPublish) await adminPublish(pending.library.prompts)
+              else {
+                const written: string[] = []
+                try {
+                  for (const [id, file] of pending.attachments) {
+                    await storeBlob(id, file)
+                    written.push(id)
+                  }
+                  apply(
+                    pending.library,
+                    'Imported ' + pending.count + (pending.count === 1 ? ' prompt' : ' prompts'),
+                  )
+                } catch (e) {
+                  await Promise.allSettled(written.map(removeBlob))
+                  throw e
+                }
+              }
+            } catch (e) {
+              if (e instanceof Error) setError(e.message)
+              setBusy(false)
+            }
+          }}
+        >
+          {busy ? 'Working…' : adminPublish ? 'Publish publicly' : 'Import'}
+        </button>
+      </footer>
+    </Modal>
+  )
+}
+
+export function Settings({
+  close,
+  theme,
+  toggle,
+  exampleCount,
+  remove,
+}: Close & { theme: string; toggle: () => void; exampleCount: number; remove: () => void }) {
+  return (
+    <Modal title="Settings" close={close}>
+      <div className="scrollable">
+        <button className="pref" onClick={toggle}>
+          Appearance
+          <span>
+            {theme === 'light' ? 'Light' : 'Dark'}
+            <ChevronRight />
+          </span>
+        </button>
+        <hr />
+        <h3>Local library</h3>
+        <p>
+          Prompts are stored in this browser, even after signing in. Export your library before clearing site
+          data or changing devices. Sign in to contribute to the community.
+        </p>
+        {!!exampleCount && (
+          <button className="secondary" onClick={remove}>
+            <Trash2 />
+            Remove {exampleCount} starter prompts
+          </button>
+        )}
+        <hr />
+        <h3>Keyboard shortcuts</h3>
+        <div className="pref">
+          Search <kbd>Ctrl / ⌘ K</kbd>
+        </div>
+        <div className="pref">
+          New prompt <kbd>N</kbd>
+        </div>
+        <div className="pref">
+          Save prompt <kbd>Ctrl / ⌘ Enter</kbd>
+        </div>
+        <div className="pref">
+          Close dialog <kbd>Esc</kbd>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function AccountDialog({
+  close,
+  account,
+  done,
+}: Close & { account: Account | null; done: (message: string) => void }) {
+  const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const signup = mode === 'signup'
+  async function auth(action: 'login' | 'signup' | 'google' | 'logout', data?: FormData) {
+    setBusy(true)
+    setError('')
+    setSent(false)
+    try {
+      const { authenticate } = await import('./cloud')
+      const signedIn = await authenticate(
+        action,
+        String(data?.get('email') || '').trim(),
+        String(data?.get('password') || ''),
+      )
+      if (action === 'logout') done('Signed out')
+      else if (signedIn) done('Signed in')
+      else if (action === 'signup') setSent(true)
+    } catch (e) {
+      setError(
+        e instanceof Error && !/fetch|network/i.test(e.message)
+          ? e.message
+          : 'Connection failed. Please try again later.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal
+      title={account ? 'Community account' : signup ? 'Create account' : 'Sign in'}
+      close={close}
+      locked={busy}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void auth(mode, new FormData(e.currentTarget))
+        }}
+      >
+        <div className="scrollable">
+          {!configured ? (
+            <p role="alert">Supabase configuration is incomplete. Your private library is still available.</p>
+          ) : account ? (
+            <>
+              <p>
+                {account.email}
+                {account.admin ? ' · Administrator' : ''}
+              </p>
+              <p>Signing out leaves this device’s library intact.</p>
+              <button type="button" disabled={busy} className="secondary" onClick={() => auth('logout')}>
+                <LogOut />
+                Sign out
+              </button>
+            </>
+          ) : (
+            <>
+              <p>Share prompts with the community. Your personal library stays on this device.</p>
+              <button type="button" disabled={busy} className="secondary full" onClick={() => auth('google')}>
+                Continue with Google
+              </button>
+              <div className="or">or</div>
+              <label>
+                Email address
+                <input type="email" name="email" required data-focus autoComplete="email" maxLength={254} />
+              </label>
+              <label>
+                Password
+                <input
+                  type="password"
+                  name="password"
+                  required
+                  autoComplete={signup ? 'new-password' : 'current-password'}
+                  minLength={6}
+                  placeholder={signup ? 'At least 6 characters' : ''}
+                />
+              </label>
+              <button disabled={busy} className="primary full">
+                {busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in with email'}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                className="link"
+                onClick={() => {
+                  setMode(signup ? 'login' : 'signup')
+                  setError('')
+                  setSent(false)
+                }}
+              >
+                {signup ? 'Already a member? Sign in' : 'New here? Create account'}
+              </button>
+            </>
+          )}
+          {error && <p role="alert">{error}</p>}
+          {sent && (
+            <p role="status">
+              <Check />
+              Check your email for a confirmation link. Open it in this browser.
+            </p>
+          )}
+        </div>
+      </form>
+    </Modal>
+  )
+}

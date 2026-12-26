@@ -1,107 +1,26 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <script>
-    (function () {
-      if (location.hostname === "prompt-arch.pages.dev") {
-        var target = new URL(location.href);
-        target.protocol = "https:";
-        target.hostname = "prompt-arch-orpin.vercel.app";
-        target.port = "";
-        location.replace(target.href);
-      }
-    })();
-  </script>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101010">
-  <meta name="description" content="Prompt Arch — discover curated AI prompts and share your own with the community.">
-  <title>Prompt Arch — Your prompt library</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css">
-</head>
-<body>
-  <div class="app-shell">
-    <button class="sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Close navigation" tabindex="-1" hidden></button>
-    <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#" aria-label="Prompt Arch home">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="brand-name">prompt<span>arch</span><small>COMMUNITY PROMPT ARCHIVE</small></span>
-      </a>
-      <button class="new-prompt side-new" id="newPromptBtn"><span>＋</span> New prompt <kbd>N</kbd></button>
-      <div class="side-label">WORKSPACE</div>
-      <nav class="nav-list" aria-label="Prompt views">
-        <button class="nav-item active" data-view="all"><span class="nav-icon">▦</span><span>All prompts</span><span class="nav-count" id="allCount">0</span></button>
-        <button class="nav-item" data-view="favorites"><span class="nav-icon">✳</span><span>Starred</span><span class="nav-count" id="starCount">0</span></button>
-        <button class="nav-item" data-view="recent"><span class="nav-icon">◷</span><span>Recently added</span></button>
-      </nav>
-      <div class="side-label category-heading">COLLECTIONS <button id="addCategoryBtn" aria-label="Add collection" title="Add collection">＋</button></div>
-      <nav class="nav-list categories" id="categoryNav" aria-label="Collections"></nav>
-      <div class="sidebar-spacer"></div>
-      <div class="storage-card">
-        <div class="storage-top"><span class="storage-dot"></span><span>LOCAL ARCHIVE</span><span class="storage-status">ON</span></div>
-        <p>Your prompts stay on<br>this device.</p>
-        <div class="storage-bottom"><span id="storageCount">0 prompts stored</span><button id="exportBtn" title="Export library">↗ Export</button></div>
-      </div>
-      <div class="sidebar-footer"><span class="tiny-mark">A.</span><span>Built for the way you think.</span><span class="version">v2.0</span></div>
-    </aside>
-    <main class="main-content">
-      <header class="topbar">
-        <button class="mobile-menu icon-button" id="mobileMenu" type="button" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"><span class="menu-glyph" aria-hidden="true">☰</span></button>
-        <div class="breadcrumb"><span>LIBRARY</span><b>/</b><strong id="breadcrumbView">All prompts</strong></div>
-        <div class="top-actions">
-          <button class="new-prompt account-access" id="accountBtn" type="button">Login / Sign up ↗</button><button class="secondary-button community-jump" id="communityJump" type="button" aria-controls="community" aria-expanded="false">Explore community ↘</button><span class="local-indicator"><i></i> PROMPT ARCHIVE</span>
-          <button class="icon-button" id="importBtn" aria-label="Import prompts" title="Import prompts">⇧</button>
-          <button class="avatar" id="aboutBtn" aria-label="About Prompt Arch" title="About Prompt Arch">PA</button>
-        </div>
-      </header>
-      <section class="hero" hidden>
-        <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-line"></span> YOUR SECOND BRAIN, IN WORDS</div><h1>Good thoughts<br>deserve <em>a home.</em></h1><p>A considered space for the prompts you return to, refine, and rely on.</p><div class="hero-meta"><span><b id="heroCount">00</b> PROMPTS COLLECTED</span><span class="meta-divider"></span><span>ONE LIBRARY. YOUR RULES.</span></div></div>
-        <div class="hero-art" aria-hidden="true"><div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div><div class="art-core"><span>PA</span></div><div class="art-cross cross-a"></div><div class="art-cross cross-b"></div><div class="art-caption caption-top">FIG. 001 / THE ARCHIVE</div><div class="art-caption caption-bottom">THOUGHT → FORM → RESULT</div><div class="art-node node-a"></div><div class="art-node node-b"></div><div class="art-node node-c"></div></div>
-        <div class="hero-index">01 <span>—</span> COLLECT / CURATE / CREATE</div>
-      </section>
-      <section class="library-section">
-        <div class="section-heading"><div><div class="eyebrow muted-eyebrow">THE COLLECTION</div><h2 id="sectionTitle">Your library<span class="heading-period">.</span></h2></div><button class="new-prompt top-new" id="newPromptBtnTop"><span>＋</span> Add a prompt</button></div>
-        <div class="toolbar"><label class="search-box" for="searchInput"><span class="search-symbol">⌕</span><input id="searchInput" type="search" placeholder="Search prompts, tags, or ideas..." autocomplete="off"><kbd>⌘ K</kbd><button id="clearSearch" aria-label="Clear search" hidden>×</button></label><div class="toolbar-right"><label class="sort-label" for="sortSelect">SORT BY</label><select id="sortSelect" aria-label="Sort prompts"><option value="updated">Last edited</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="title">Title A–Z</option></select><button class="view-toggle active" id="gridViewBtn" aria-label="Grid view" title="Grid view">▦</button><button class="view-toggle" id="listViewBtn" aria-label="List view" title="List view">☷</button></div></div>
-        <div class="filter-row" id="filterRow"><span class="filter-label">QUICK FILTER</span><button class="filter-chip selected" data-filter="all">Everything</button><button class="filter-chip" data-filter="untagged">Unsorted</button><button class="filter-chip" data-filter="favorites">Starred</button><span class="filter-separator"></span><label class="type-filter-label" for="typeQuickFilter">TYPE</label><select class="type-quick-filter" id="typeQuickFilter" aria-label="Filter by prompt type"><option value="">All types</option><option>Text</option><option>Image</option><option>Video</option><option>Image-to-Video</option><option>Audio</option><option>AI Agent</option><option>Code</option><option>Workflow</option><option>Other</option></select><span class="result-count" id="resultCount">0 results</span></div>
-        <div id="promptGrid" class="prompt-grid" aria-live="polite"></div>
-        <div id="emptyState" class="empty-state"><div class="empty-art"><span>✳</span><i></i><b></b></div><div class="eyebrow muted-eyebrow" id="emptyKicker">A BLANK CANVAS</div><h3 id="emptyTitle">Every great library starts somewhere.</h3><p id="emptyDescription">Save that prompt you keep rewriting. Future you will be glad.</p><button class="new-prompt" id="emptyAddBtn"><span>＋</span> Create your first prompt</button><button class="text-button" id="emptyImportBtn">or import an existing collection <span>↗</span></button></div>
-        <div class="bottom-note"><span class="note-mark">✳</span><span>YOUR IDEAS, WELL KEPT.</span><span class="note-line"></span><span>NO ACCOUNT. NO NOISE.</span></div>
-      </section>
-      <footer class="main-footer"><span>© PROMPT ARCH</span><span>MADE FOR THE CRAFT OF ASKING BETTER QUESTIONS.</span><button id="footerImportBtn">IMPORT / EXPORT ↗</button></footer>
-    </main>
-  </div>
-  <input id="fileInput" type="file" accept=".txt,.md,.json,.prompt,.prompts" multiple hidden><input id="jsonInput" type="file" accept=".json" hidden>
-  <dialog class="prompt-dialog" id="promptDialog" aria-labelledby="dialogTitle"><form id="promptForm" method="dialog"><div class="dialog-header"><div><div class="eyebrow muted-eyebrow" id="dialogEyebrow">ADD TO THE ARCHIVE</div><h2 id="dialogTitle">New prompt<span class="heading-period">.</span></h2></div><button type="button" class="icon-button close-dialog" id="closeDialog" aria-label="Close dialog">×</button></div><input type="hidden" id="promptId"><label class="field-label" for="promptTitle">TITLE <span>Give it a memorable name</span></label><input class="text-field" id="promptTitle" maxlength="120" required placeholder="e.g. The thoughtful product strategist"><div class="field-split"><div><label class="field-label" for="promptCategory">COLLECTION</label><select class="text-field" id="promptCategory"></select></div><div><label class="field-label" for="promptTags">TAGS <span>Comma separated</span></label><input class="text-field" id="promptTags" maxlength="240" placeholder="writing, strategy, coding"></div></div><div class="field-split prompt-type-row"><div><label class="field-label" for="promptType">PROMPT TYPE</label><select class="text-field" id="promptType"><option>Text</option><option>Image</option><option>Video</option><option>Image-to-Video</option><option>Audio</option><option>AI Agent</option><option>Code</option><option>Workflow</option><option>Other</option></select></div><div><label class="field-label" for="promptModel">MODEL / TOOL <span>Optional</span></label><input class="text-field" id="promptModel" maxlength="120" placeholder="e.g. Midjourney, FLUX, Runway"></div></div><div class="template-row"><label class="field-label" for="promptTemplate">START FROM A TEMPLATE <span>Optional · fills in a useful structure</span></label><select class="text-field" id="promptTemplate"><option value="">Choose a prompt template…</option><option value="photo">Photorealistic image</option><option value="product">Premium product shot</option><option value="anime">Anime / concept art</option><option value="video">Cinematic video scene</option><option value="i2v">Image-to-video motion</option><option value="character">Consistent character design</option><option value="agent">AI agent / workflow</option></select></div><div id="visualPromptFields" class="visual-prompt-fields" hidden><div class="metadata-intro"><span class="eyebrow muted-eyebrow">VISUAL GENERATION SETTINGS</span><span class="metadata-note">Optional · keep the settings with the prompt</span></div><div class="metadata-grid"><div><label class="field-label" for="promptAspectRatio">ASPECT RATIO</label><select class="text-field" id="promptAspectRatio"><option value="">Not specified</option><option>1:1</option><option>3:2</option><option>4:3</option><option>5:4</option><option>16:9</option><option>9:16</option><option>2:3</option><option>21:9</option><option>Custom</option></select></div><div><label class="field-label" for="promptResolution">RESOLUTION</label><select class="text-field" id="promptResolution"><option value="">Not specified</option><option>512px</option><option>720p</option><option>1080p</option><option>2K</option><option>4K</option><option>8K</option><option>Custom</option></select></div><div><label class="field-label" for="promptDuration">DURATION (SECONDS)</label><input class="text-field" id="promptDuration" type="number" min="0" max="3600" step="0.1" placeholder="e.g. 8"></div><div><label class="field-label" for="promptFps">FRAME RATE</label><select class="text-field" id="promptFps"><option value="">Not specified</option><option>12</option><option>16</option><option>24</option><option>25</option><option>30</option><option>48</option><option>50</option><option>60</option><option>120</option></select></div><div class="metadata-wide"><label class="field-label" for="promptStyle">VISUAL STYLE</label><input class="text-field" id="promptStyle" maxlength="160" placeholder="e.g. photorealistic, cinematic, film grain"></div><div class="metadata-wide"><label class="field-label" for="promptCamera">CAMERA MOVEMENT / ANGLE</label><input class="text-field" id="promptCamera" maxlength="160" placeholder="e.g. low-angle orbit, slow dolly-in"></div><div class="metadata-wide"><label class="field-label" for="promptSeed">SEED / GENERATION PARAMS</label><input class="text-field" id="promptSeed" maxlength="160" placeholder="e.g. --stylize 250, seed 12345"></div><div class="metadata-wide"><label class="field-label" for="promptNegative">NEGATIVE PROMPT <span>What to avoid</span></label><textarea class="text-field" id="promptNegative" rows="3" maxlength="10000" placeholder="e.g. blurry, distorted hands, text artifacts"></textarea></div></div><label class="field-label" for="promptPreviewFile">PREVIEW IMAGE / VIDEO <span>Stored privately on this device · not included in JSON backup</span></label><input class="text-field" id="promptPreviewFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"><div id="localMediaPreview" class="media-preview local-media-preview" hidden></div><div class="preview-actions"><span class="media-help">Images up to 5 MB · videos up to 20 MB</span><button class="text-button" id="removePromptPreview" type="button" hidden>Remove preview ×</button></div><div class="suggested-tags" id="suggestedTags" aria-label="Suggested tags"></div></div><label class="field-label" for="promptBody"><span id="promptBodyLabel">THE PROMPT</span> <span id="bodyCounter">0 characters</span></label><textarea class="text-field prompt-body" id="promptBody" required rows="9" placeholder="Write or paste your prompt here..."></textarea><div class="dialog-foot"><span class="private-note"><span>●</span> Saved locally on this device</span><div><button type="button" class="secondary-button" id="cancelDialog">Cancel</button><button type="submit" class="new-prompt save-button"><span>↗</span> Save prompt</button></div></div></form></dialog>
-  <dialog class="detail-dialog" id="detailDialog" aria-labelledby="detailTitle"><div class="detail-header"><div class="detail-meta"><span class="detail-category" id="detailCategory">UNCATEGORIZED</span><span id="detailDate"></span></div><button class="icon-button close-dialog" id="closeDetail" aria-label="Close prompt">×</button></div><h2 id="detailTitle"></h2><div id="detailPreview" class="detail-preview" hidden></div><div id="detailMetadata" class="detail-metadata" hidden></div><div class="detail-tags" id="detailTags"></div><pre id="detailBody" class="detail-body"></pre><div class="detail-footer"><span class="private-note"><span>●</span> LOCAL ARCHIVE</span><div><button class="secondary-button" id="detailEdit">Edit</button><button class="new-prompt" id="detailCopy"><span>▣</span> Copy prompt</button></div></div></dialog>
-  <dialog class="small-dialog" id="categoryDialog" aria-labelledby="categoryTitle"><form id="categoryForm" method="dialog"><div class="dialog-header"><div><div class="eyebrow muted-eyebrow">MAKE IT YOURS</div><h2 id="categoryTitle">New collection<span class="heading-period">.</span></h2></div><button type="button" class="icon-button close-dialog" id="closeCategory" aria-label="Close dialog">×</button></div><label class="field-label" for="categoryName">COLLECTION NAME</label><input class="text-field" id="categoryName" maxlength="32" required placeholder="e.g. Creative writing"><div class="dialog-foot"><span></span><div><button type="button" class="secondary-button" id="cancelCategory">Cancel</button><button type="submit" class="new-prompt">Create collection</button></div></div></form></dialog>
-  <dialog class="small-dialog" id="aboutDialog" aria-labelledby="aboutTitle"><div class="dialog-header"><div><div class="eyebrow muted-eyebrow">A TOOL FOR THOUGHTFUL WORK</div><h2 id="aboutTitle">Prompt Arch<span class="heading-period">.</span></h2></div><button type="button" class="icon-button close-dialog" id="closeAbout" aria-label="Close dialog">×</button></div><p class="about-copy">A personal prompt library designed like an archive: quiet, deliberate, and built around the ideas worth keeping.</p><div class="about-facts"><span>STORAGE</span><b>Browser local storage</b><span>PRIVACY</span><b>Your prompts stay on this device</b><span>PORTABILITY</span><b>Export your library as JSON anytime</b></div><button class="new-prompt full-button" id="aboutExport">↗ Export my library</button></dialog>
-  <dialog class="small-dialog auth-dialog" id="authDialog" aria-labelledby="authTitle">
-    <form id="authForm" novalidate>
-      <div class="dialog-header">
-        <div><div class="eyebrow muted-eyebrow">PROMPT ARCH ACCOUNT</div><h2 id="authTitle">Welcome back<span class="heading-period">.</span></h2></div>
-        <button type="button" class="icon-button" id="authClose" aria-label="Close sign in">×</button>
-      </div>
-      <p class="auth-intro">Sign in to share prompts, or create an account to join the community.</p>
-      <div class="auth-mode-tabs" role="tablist" aria-label="Account action">
-        <button type="button" id="authLoginTab" class="auth-mode-tab active" role="tab" aria-selected="true">Sign in</button>
-        <button type="button" id="authSignupTab" class="auth-mode-tab" role="tab" aria-selected="false">Create account</button>
-      </div>
-      <label class="field-label" for="authEmail">EMAIL ADDRESS</label>
-      <input class="text-field" id="authEmail" type="email" autocomplete="email" maxlength="254" required placeholder="you@example.com">
-      <label class="field-label" for="authPassword">PASSWORD <span>At least 6 characters</span></label>
-      <input class="text-field" id="authPassword" type="password" autocomplete="current-password" minlength="6" required placeholder="Enter your password">
-      <p class="auth-help" id="authHelp">Use your email and password, or continue with Google.</p>
-      <p class="auth-message" id="authMessage" role="status" aria-live="polite" hidden></p>
-      <button class="new-prompt full-button" id="authSubmit" type="submit">Sign in with email ↗</button>
-      <div class="auth-separator"><span>OR</span></div>
-      <button class="secondary-button auth-google full-button" id="authGoogle" type="button">Continue with Google ↗</button>
-      <p class="auth-privacy">Your account is for Prompt Arch only. Never share passwords or API keys in prompts.</p>
-    </form>
-  </dialog>
-  <div class="toast-region" id="toastRegion" role="status" aria-live="polite"></div>
-  <script src="./app.js" defer></script><script type="module" src="./cloud.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101113" />
+    <meta
+      name="description"
+      content="Save, organize and reuse prompts for writing, images, video and code in your private browser library. Explore the community archive and share your work."
+    />
+    <title>Prompt Arch — Prompt library</title>
+    <link rel="icon" href="/arch.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Enable JavaScript to open your Prompt Arch library.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>
