@@ -78,7 +78,7 @@ npm run check
 | `npm run build` | TypeScript checking for the app, configuration and tests, then a Vite production build in `dist/` |
 | `npm run test:e2e` | Playwright tests against the current build, including mobile layouts, keyboard actions, browser storage, clipboard, accessibility, headers and simulated Supabase HTTP responses |
 
-Axe checks selected account, library, editor, mobile moderation and submission views against WCAG A and AA tags through 2.2. A passing run still requires manual keyboard, zoom and screen reader review.
+Text and background colors switch together when changing themes to preserve contrast during the change. Axe checks selected account, library, editor, mobile moderation and submission views against WCAG A and AA tags through 2.2. A passing run still requires manual keyboard, zoom and screen reader review.
 
 The PostgreSQL suite uses PGlite with stand-ins for Supabase's Auth and Storage schemas. Browser tests intercept cloud calls. They do not send email, upload to the production bucket or modify the hosted database. Complete the live checks in [DEPLOYMENT.md](DEPLOYMENT.md) for a release with community features.
 

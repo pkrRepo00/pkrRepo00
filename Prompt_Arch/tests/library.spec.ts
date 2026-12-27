@@ -191,6 +191,13 @@ test('production CSP, no external library requests and accessible controls', asy
   expect(policy).not.toContain('*')
   await p.waitForSelector('article')
   for (const next of ['Use light theme', 'New prompt', null]) {
+    const transitions = await p
+      .locator('button[aria-current="page"]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).transitionProperty.split(', '))
+    expect(
+      transitions.filter((prop) => ['color', 'background', 'background-color', 'all'].includes(prop)),
+    ).toEqual([])
     await checkAccessibility(p)
     if (next) await button(p, next).click()
   }

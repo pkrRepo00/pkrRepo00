@@ -102,9 +102,8 @@ button {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  /* Switch text and background together to preserve contrast between themes. */
   transition:
-    color 0.15s,
-    background 0.15s,
     border-color 0.15s,
     box-shadow 0.15s;
 }
