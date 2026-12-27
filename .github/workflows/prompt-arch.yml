@@ -1,0 +1,38 @@
+name: Prompt Arch checks
+on:
+  push:
+    paths:
+      - 'Prompt_Arch/**'
+      - '.github/workflows/prompt-arch.yml'
+  pull_request:
+    paths:
+      - 'Prompt_Arch/**'
+      - '.github/workflows/prompt-arch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prompt-arch-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: Prompt_Arch
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Prompt_Arch/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run check
