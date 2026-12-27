@@ -18,7 +18,8 @@ const user = {
   app_metadata: {},
   user_metadata: {},
 }
-async function mock(page: Page, admin = false) {
+type Snapshot = { library: { prompts: { title: string }[] }; revision: string; user_id: string }
+async function mock(page: Page, admin = false, db: { row?: Snapshot; offline?: boolean } = {}) {
   const writes: Record<string, unknown>[] = []
   await page.route('https://*.supabase.co/**', async (route) => {
     const req = route.request()
@@ -44,6 +45,21 @@ async function mock(page: Page, admin = false) {
     if (path.endsWith('/user')) return json(user)
     if (path.endsWith('/logout')) return json({})
     if (path.endsWith('/profiles')) return json([{ role: admin ? 'admin' : 'user' }])
+    if (path.endsWith('/personal_libraries')) {
+      if (db.offline) return route.fulfill({ status: 400, json: { message: 'offline' } })
+      if (req.method() === 'GET') return json(db.row ? [db.row] : [])
+      const body = req.postDataJSON()
+      if (req.method() === 'POST') {
+        if (db.row) return route.fulfill({ status: 409, json: { code: '23505' } })
+        expect(body.user_id).toEqual(id)
+      } else {
+        const params = new URL(req.url()).searchParams
+        expect(params.get('user_id')).toBe('eq.' + id)
+        if (params.get('revision') !== 'eq.' + db.row?.revision) return json([])
+      }
+      db.row = { ...db.row, ...body }
+      return json([{ revision: body.revision }])
+    }
     if (req.method() === 'PATCH' || req.method() === 'POST') {
       writes.push(req.postDataJSON())
       return req.method() === 'PATCH' ? json({ id: 'row' }) : route.fulfill({ status: 201 })
@@ -59,7 +75,7 @@ async function login(p: Page) {
   await p.getByLabel('Email address').fill(user.email)
   await p.getByLabel('Password', { exact: true }).fill('test-fixture')
   await button(p, 'Sign in with email').click()
-  await expect(button(p, user.email + ' Community account')).toBeVisible()
+  await expect(button(p, user.email + ' My account')).toBeVisible()
 }
 test('browse public archive, switch feeds, save locally and submit for moderation', async ({ page: p }) => {
   const writes = await mock(p)
@@ -81,7 +97,7 @@ test('browse public archive, switch feeds, save locally and submit for moderatio
   await button(p, 'Send for review').click()
   await expect(p.getByRole('dialog')).toHaveCount(0)
   expect(writes).toMatchObject([{ status: 'pending', created_by: id, title: 'My suggestion' }])
-  await button(p, user.email + ' Community account').click()
+  await button(p, user.email + ' My account').click()
   await button(p, 'Sign out').click()
   await expect(button(p, 'Guest user Sign in')).toBeVisible()
 })
@@ -128,6 +144,10 @@ test('contributor uploads a fresh private preview without exposing a public medi
   })
   await p.goto('/')
   await login(p)
+  await button(p, 'New prompt').click()
+  await p.getByLabel('Title', { exact: true }).fill('Mediterranean Minimalism')
+  await p.getByPlaceholder('Write your prompt').fill('A beautiful arch')
+  await button(p, 'Save prompt').click()
   await button(p, 'Actions for Mediterranean Minimalism').click()
   await button(p, 'Share publicly…').click()
   await expect(p.getByLabel('Title', { exact: true })).toHaveValue('Mediterranean Minimalism')
@@ -142,4 +162,151 @@ test('contributor uploads a fresh private preview without exposing a public medi
     media_type: 'image/webp',
     status: 'pending',
   })
+})
+
+test('private saves follow the account across devices, protect newer edits and disappear on sign-out', async ({
+  page: p,
+  browser,
+}) => {
+  const db: { row?: Snapshot } = {}
+  await mock(p, false, db)
+  await p.goto('/')
+  await login(p)
+  await expect(button(p, 'Browse public prompts')).toBeVisible()
+  await button(p, 'Browse public prompts').click()
+  await button(p, 'Curated test').click()
+  await button(p, 'Save to library').click()
+  await expect.poll(() => db.row?.library.prompts.length).toBe(1)
+  await p.getByRole('button', { name: /My library/ }).click()
+  await button(p, 'Favorite Curated test').click()
+  await expect(button(p, 'Favorite Curated test')).toHaveAttribute('aria-pressed', 'true')
+  const second = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  await mock(second, false, db)
+  await second.goto('http://127.0.0.1:4191/')
+  await button(second, 'Toggle navigation').click()
+  await button(second, 'Guest user Sign in').click()
+  await second.getByLabel('Email address').fill(user.email)
+  await second.getByLabel('Password', { exact: true }).fill('test-fixture')
+  await button(second, 'Sign in with email').click()
+  await expect(button(second, 'Favorite Curated test')).toHaveAttribute('aria-pressed', 'true')
+  await button(second, 'Actions for Curated test').click()
+  await button(second, 'Edit').click()
+  await second.getByLabel('Title', { exact: true }).fill('Private revision')
+  await button(second, 'Save changes').click()
+  await expect(button(second, 'Private revision')).toBeVisible()
+  await second.close()
+  await button(p, 'Favorite Curated test').click()
+  await expect(p.getByText(/library changed on another device/)).toBeVisible()
+  await button(p, 'Refresh library').click()
+  await expect(button(p, 'Private revision')).toBeVisible()
+  expect(await p.evaluate(() => localStorage.getItem('prompt-arch-library-v1'))).toBeNull()
+  await p.reload()
+  await expect(button(p, 'Private revision')).toBeVisible()
+  await button(p, user.email + ' My account').click()
+  await button(p, 'Sign out').click()
+  await expect(button(p, 'Guest user Sign in')).toBeVisible()
+  await expect(button(p, 'Private revision')).toHaveCount(0)
+})
+
+test('browser prompts require confirmation and a failed account load never falls back to guest data', async ({
+  page: p,
+}) => {
+  const db: { row?: Snapshot; offline?: boolean } = { offline: true }
+  await mock(p, false, db)
+  await p.goto('/')
+  await button(p, 'New prompt').click()
+  await p.getByLabel('Title', { exact: true }).fill('Guest note')
+  await p.getByPlaceholder('Write your prompt').fill('An idea')
+  await button(p, 'Save prompt').click()
+  await expect(button(p, 'Guest note')).toBeVisible()
+  await login(p)
+  await expect(button(p, 'Try again')).toBeVisible()
+  await expect(button(p, 'Guest note')).toHaveCount(0)
+  db.offline = false
+  await button(p, 'Try again').click()
+  await button(p, 'Import prompts').click()
+  await button(p, 'Review browser prompts').click()
+  await expect(p.getByRole('dialog')).toContainText('1 prompt ready')
+  await p.getByText('Review prompt titles').click()
+  await expect(p.getByRole('dialog')).toContainText('Guest note')
+  expect(db.row).toBeUndefined()
+  await button(p, 'Import').click()
+  await expect(button(p, 'Guest note')).toBeVisible()
+  expect(db.row?.library.prompts).toHaveLength(1)
+  await button(p, 'Actions for Guest note').click()
+  await button(p, 'Delete').click()
+  await expect(p.getByRole('dialog')).toContainText('on all devices')
+  await button(p, 'Delete prompt').click()
+  await expect(button(p, 'Guest note')).toHaveCount(0)
+  expect(db.row?.library.prompts).toHaveLength(0)
+  await button(p, user.email + ' My account').click()
+  await button(p, 'Sign out').click()
+  await expect(button(p, 'Guest note')).toBeVisible()
+})
+
+test('Google callback opens My library and private previews survive a reload without publication', async ({
+  page: p,
+}) => {
+  const writes = await mock(p)
+  await p.route('https://*.supabase.co/auth/v1/settings', (r) =>
+    r.fulfill({ json: { external: { google: true } } }),
+  )
+  await p.route('https://*.supabase.co/auth/v1/authorize**', (r) => {
+    const params = new URL(r.request().url()).searchParams
+    expect(params.get('provider')).toBe('google')
+    expect(params.get('code_challenge')).toBeTruthy()
+    const location = params.get('redirect_to')
+    expect(location).toBe('http://127.0.0.1:4191/')
+    return r.fulfill({ status: 302, headers: { location: location + '?code=fixture-code' } })
+  })
+  let upload = ''
+  await p.route('https://*.supabase.co/storage/v1/object/**', (r) => {
+    const path = new URL(r.request().url()).pathname
+    if (r.request().method() === 'POST') {
+      upload = path
+      return r.fulfill({ json: { Key: path } })
+    }
+    expect(path).toBe(upload)
+    expect(r.request().method()).toBe('GET')
+    expect(r.request().headers()['authorization']).toBe('Bearer local-test-only')
+    return r.fulfill({ path: 'public/covers/leaf.webp', contentType: 'image/webp' })
+  })
+  await p.goto('/')
+  await button(p, 'Guest user Sign in').click()
+  await button(p, 'Continue with Google').click()
+  await expect(button(p, user.email + ' My account')).toBeVisible()
+  await expect(button(p, 'Browse public prompts')).toBeVisible()
+  await button(p, 'New prompt').click()
+  await p.getByLabel('Title', { exact: true }).fill('Private leaf')
+  await p.getByPlaceholder('Write your prompt').fill('A close-up photo')
+  await p.getByText('Cover image or video').click()
+  await p.locator('input[type=file]').setInputFiles('public/covers/leaf.webp')
+  await button(p, 'Save prompt').click()
+  await expect(p.locator('article img')).toHaveAttribute('src', /^blob:/)
+  expect(upload).toContain('/object/personal-previews/' + id + '/')
+  await p.reload()
+  await expect(p.locator('article img')).toHaveAttribute('src', /^blob:/)
+  expect(writes).toHaveLength(0)
+})
+
+test('a new archive includes a public collection, with guest edits kept out of Community', async ({
+  page: p,
+}) => {
+  await mock(p)
+  await p.route('https://*.supabase.co/rest/v1/prompts?**', (r) => r.fulfill({ json: [] }))
+  await p.goto('/')
+  await button(p, 'Actions for Mediterranean Minimalism').click()
+  await button(p, 'Edit').click()
+  await p.getByLabel('Title', { exact: true }).fill('My guest draft')
+  await button(p, 'Save changes').click()
+  await expect(button(p, 'My guest draft')).toBeVisible()
+  await login(p)
+  await button(p, 'Community').click()
+  await expect(p.getByRole('article')).toHaveCount(19)
+  await expect(button(p, 'My guest draft')).toHaveCount(0)
+  await button(p, 'Mediterranean Minimalism').click()
+  await button(p, 'Save to library').click()
+  await p.getByRole('button', { name: /My library/ }).click()
+  await expect(p.getByRole('article')).toHaveCount(1)
+  await expect(button(p, 'Mediterranean Minimalism')).toBeVisible()
 })

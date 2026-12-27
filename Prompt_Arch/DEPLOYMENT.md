@@ -1,10 +1,10 @@
 # Prompt Arch release guide
 
-The web app builds to static assets for Vercel. Supabase hosts authentication, database policies and media. There is no Vercel function or server secret in this project. A static deployment alone supports the private library. Community access requires an active, configured Supabase project.
+The web app builds to static assets for Vercel. Supabase hosts authentication, database policies and media. There is no Vercel function or server secret in this project. Guest libraries and bundled prompts work without Supabase. Account libraries and the live archive require an active, configured Supabase project.
 
 ## 1. Choose the backend
 
-The original project URL and its browser publishable key remain in `src/config.ts` for compatibility. The connected project was inactive during development. Check its current status in Supabase before releasing community features. Restoring the project, changing production data and configuring provider accounts are separate operator actions.
+The original project URL and its browser publishable key remain in `src/config.ts` for compatibility. Check that the project is active and that the account and archive migrations are installed before releasing.
 
 For another project, set both values in Vercel's environment settings and redeploy. Set them in `.env.local` for local testing. Use separate, non-production Supabase projects for development and previews if you want to isolate writes. Without overrides, any connected build uses the original project.
 
@@ -26,10 +26,11 @@ Check your project reference and database backups before applying SQL. Test firs
 1. [Visual metadata](supabase/migrations/20261020_visual_prompt_metadata.sql)
 2. [Community tables and policies](supabase/migrations/20261020_prompt_arch_community_security.sql)
 3. [Archive access, moderation and private previews](supabase/migrations/20261226162528_archive_access_and_review.sql)
+4. [Account libraries and private media](supabase/migrations/20261227054223_personal_prompt_libraries.sql)
 
 The first two historical files share a date prefix. Use their individual SQL files in the order above if the project lacks a Supabase CLI migration baseline. Do not rerun the older community policies over the latest update.
 
-The current upgrade disables new writes to the legacy suggestions table and old public upload bucket. It keeps existing public media URLs. Coordinate it with the client rollout since older clients cannot upload to the new bucket. The PostgreSQL tests run the fresh schema, the historical updates, then the latest upgrade in sequence.
+The archive upgrade disables new writes to the legacy suggestions table and old public upload bucket. It keeps existing public media URLs. Coordinate it with the client rollout since older clients cannot upload to the new bucket. The PostgreSQL tests run the fresh schema, the historical updates, then both upgrades in sequence.
 
 ### Authentication and roles
 
@@ -45,6 +46,12 @@ on conflict (id) do update set role = excluded.role;
 ```
 
 Sign out and back in to reload the role. Revoke the role by setting it back to `user` in a privileged session. Access is checked in PostgreSQL, independent of what controls appear in the client. Leave the `private` schema outside the exposed API schemas.
+
+### Personal libraries
+
+Each account owns one row in `public.personal_libraries`, tied to the Auth user ID. PostgreSQL enforces owner-only access for authenticated users, including moderators. The app loads the entire JSON record on sign-in and refresh, and checks the revision UUID on each save. A second device must refresh after a conflicting change. Budget for the 8 MiB stored JSON limit and monitor transfer volume as libraries grow.
+
+Private attachments use the `personal-previews` bucket under the account's UUID. The app downloads them with the user's session. Sharing creates a separate record and requires a new file selection. Interrupted writes may leave unused files. Check references before cleanup. When deleting an account, handle its Storage objects first. The account row cascades on deletion of the Auth user.
 
 ### Moderation and media
 
@@ -66,15 +73,16 @@ Sign out and back in to reload the role. Revoke the role by setting it back to `
 
 Run `npm run check` before releasing. Import the repository with these settings, or use an authorized Vercel CLI session from the app directory. Verify the project and team before creating a preview. The checked-in `vercel.json` sets the build options and security headers. Hashed assets are immutable for a year. Cover files have a one-day cache lifetime.
 
-The application runs at the origin root. Keep the same production origin to retain access to existing browser storage. Moving the app between hosts requires exporting and importing each private library. Cloud preview data is separate from the production browser origin.
+The application runs at the origin root. Keep the same production origin to retain access to existing browser storage. Moving between hosts requires transferring guest data. Account data follows the Supabase project and user ID, including across deployments that share that project.
 
 ## 4. Live release checks
 
-1. In a fresh browser, load the production candidate, check response headers, create a prompt and reload. Confirm that the personal library still opens when the backend is unavailable. Download and reimport a backup containing a preview.
+1. In a fresh browser, load the production candidate, check response headers, create a prompt and reload. Confirm that the guest library still opens when the backend is unavailable. Download and reimport a backup containing a preview.
 2. As a guest, verify both feeds and save one approved prompt to the local library. Verify that pending records are absent.
 3. Test email and Google in staging. Verify the callback returns to the expected origin, then sign out. With a normal account, submit a harmless prompt and image. Verify that a separate guest browser cannot view the submission.
 4. With a moderator account, review the full text and preview. Approve the test entry and confirm guest visibility. Reject another test entry and verify that it stays hidden. Check provider logs for failed sign-ins, blocked reads and failed uploads.
-5. Promote only after the checks pass. Monitor Vercel build status, Auth errors, database request volume and Storage usage. Run Supabase's database advisors on the actual hosted project.
+5. Sign in, save a public prompt privately and add an image to the copy. Confirm the copy appears on a second device using the same account. Check that signing out hides it. Verify that a different account sees only its own library and the public feed. Confirm that guest imports require review.
+6. Promote only after the checks pass. Monitor Vercel build status, Auth errors, database request volume and Storage usage. Run Supabase's database advisors on the actual hosted project.
 
 ## Rollback
 

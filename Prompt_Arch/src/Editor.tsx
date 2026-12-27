@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Globe2, HardDrive, ImagePlus, Plus, Trash2 } from 'lucide-react'
+import { Check, Globe2, LockKeyhole, HardDrive, ImagePlus, Plus, Trash2 } from 'lucide-react'
 import { normalize, settings, tags, types, unique, type Prompt, type Setting } from './model'
 import { covers } from './starters'
 import { templates, templateLabels, apply } from './templates'
@@ -9,6 +9,7 @@ import { Cover, Modal } from './ui'
 export type Mode = 'create' | 'edit' | 'duplicate' | 'submit' | 'publish'
 export type Draft = { item: Prompt; mode: Mode }
 type Props = Draft & {
+  personal: boolean
   categories: string[]
   close: () => void
   save: (p: Prompt, file: File | null) => Promise<void>
@@ -43,7 +44,7 @@ const names = {
   publish: 'Publish to curated archive',
 }
 
-export default function Editor({ item, mode, categories, close, save }: Props) {
+export default function Editor({ personal, item, mode, categories, close, save }: Props) {
   const [p, set] = useState(item)
   const [rawTags, setTags] = useState(p.tags.join(', '))
   const [file, setFile] = useState<File | null>(null)
@@ -346,7 +347,9 @@ export default function Editor({ item, mode, categories, close, save }: Props) {
             <p>
               {cloud
                 ? 'Images or video up to 25 MB.'
-                : 'Images up to 5 MB or video up to 20 MB. Uploads stay on this device.'}
+                : personal
+                  ? 'Private to your account. Images up to 5 MB or video up to 20 MB.'
+                  : 'Images up to 5 MB or video up to 20 MB. Uploads stay on this device.'}
             </p>
           </details>
         </div>
@@ -365,12 +368,14 @@ export default function Editor({ item, mode, categories, close, save }: Props) {
           ) : (
             <>
               <span className="storage-note">
-                {cloud ? <Globe2 /> : <HardDrive />}
+                {cloud ? <Globe2 /> : personal ? <LockKeyhole /> : <HardDrive />}
                 {cloud
                   ? mode === 'publish'
                     ? 'Public immediately'
                     : 'Reviewed before publishing'
-                  : 'On this device'}
+                  : personal
+                    ? 'Private to your account'
+                    : 'On this device'}
               </span>
               <button disabled={busy} type="button" className="secondary" onClick={cancel}>
                 Cancel

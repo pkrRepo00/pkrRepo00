@@ -1,3 +1,4 @@
+import { covers, examples } from './starters.ts'
 import { normalize, type PublicPrompt } from './model.ts'
 
 export const templates: Record<string, Template> = {
@@ -113,14 +114,30 @@ export function apply(t: Template) {
     tags: t.tags,
   }
 }
-export const builtIn: PublicPrompt[] = Object.entries(templateLabels).map(([key, title], index) => ({
-  ...normalize({
-    ...apply(templates[key]),
-    id: key,
-    title,
-    category: 'Templates',
-    cover: ['leaf', 'perfume', 'kyoto', 'mars', 'coast', 'glass', 'blocks'][index],
-  }),
-  mediaUrl: '',
-  source: 'prompts',
-}))
+// Only the bundled examples belong here. Never source Community entries from browser storage.
+const release = '2026-10-20T00:00:00Z'
+export const builtIn: PublicPrompt[] = [
+  ...examples.map((example, index) => ({
+    ...normalize({
+      ...example,
+      favorite: false,
+      cover: covers[index],
+      id: 'curated-' + index,
+      createdAt: release,
+    }),
+    mediaUrl: '',
+    source: 'prompts' as const,
+  })),
+  ...Object.entries(templateLabels).map(([key, title], index) => ({
+    ...normalize({
+      ...apply(templates[key]),
+      id: key,
+      createdAt: release,
+      title,
+      category: 'Templates',
+      cover: ['leaf', 'perfume', 'kyoto', 'mars', 'coast', 'glass', 'blocks'][index],
+    }),
+    mediaUrl: '',
+    source: 'prompts' as const,
+  })),
+]

@@ -1,6 +1,13 @@
 # Prompt Arch
 
-Prompt Arch is a personal prompt library with an optional, moderated Supabase community. The private library opens first and works without a network connection to Supabase. Your account is for sharing. It does not sync the library between browsers.
+Prompt Arch pairs a private, account-based prompt library with a public, moderated Community. You can also use the app as a guest in one browser.
+
+## Your private and public spaces
+
+- Sign in with **Google** or email. **My library** starts empty for each new account. Prompts, favorites, collections and uploaded previews are private to that account. Saving requires a connection. Open the app with the same account on another device to see your work. Use **Refresh library** if the app is already open. A conflicting save asks you to copy your edits and reload.
+- **Community → Curated** includes 19 bundled prompts plus published entries from the archive. **Community uploads** shows approved member submissions. Open one and choose **Save to library** to keep an editable copy. Public uploads stay with the public entry. Built-in covers travel with the copy.
+- Choose **Share publicly…** on a prompt to review a separate submission. You must select any public preview again. Members submit for moderation. Administrators can publish immediately. Changes to a private copy never update a public entry.
+- As a guest, the library is stored in your current browser. To copy existing work into your account, sign in on the same browser and site, then choose **My library → Import prompts → Review browser prompts**. Review the titles and counts, then select **Import**. Untouched starter examples are skipped. The guest originals remain accessible to anyone using that browser profile, even after sign-out.
 
 ## Run locally
 
@@ -15,23 +22,24 @@ Use the URL printed by Vite. Use localhost or HTTPS so that clipboard access and
 
 ## Using the library
 
-- Save a prompt with **New prompt**, paste a body or start from a template, then choose a collection. Model settings and the preview are optional. A fresh browser gets 12 editable examples. **Settings → Remove starter prompts** removes untouched examples, including starred ones. Editing an example makes it your own.
+- Save a prompt with **New prompt**, paste a body or start from a template, then choose a collection. Model settings and the preview are optional. A fresh guest library gets 12 editable examples. **Settings → Remove starter prompts** removes untouched examples, including starred ones. Editing an example makes it your own.
 - Write reusable fields like `{{audience}}`. Open the prompt, fill in any fields, and copy the result. Missing values remain as placeholders. Values stay in the dialog. The card’s **Copy** action copies the original prompt and its generation settings. In the dialog you can exclude settings.
 - Search matches all words across titles, content, tags, collections, types and settings. Select a tag to search for it. **Recent** shows the ten newest additions. **More** includes the less common prompt types and an untagged filter.
 - The star adds a favorite. The three-dot menu lets you edit, duplicate or delete. Select a collection to rename it or delete it. Deleting a collection moves its prompts to Uncategorized.
-- **Community** separates curated entries from member uploads. **Save to library** copies the text, tags and settings. Remote files stay remote. Sign in to submit for review. Sharing from a local prompt opens a separate public form with its text and settings. You must choose any media again to share it.
-- If the archive cannot load, the Curated tab offers seven built-in templates and a retry action. The community search and sort apply to loaded pages of 50 entries.
+- The Curated tab keeps the built-in prompts available if the archive is offline. Search and sort apply to these prompts and loaded pages of 50 archive entries.
 - Use **Settings** or the sun or moon button to change theme. Keyboard shortcuts include `Ctrl/⌘ K` for search, `N` for a new prompt, `Ctrl/⌘ Enter` to save and `Esc` to close. Edited drafts ask before being discarded.
 
 ## Data and portability
 
-Local records stay in `localStorage` under `prompt-arch-library-v1`. Preview files stay in the `media` store of the existing IndexedDB database `prompt-arch-media-v1`. The app accepts legacy arrays and objects with a prompts array. It writes version 3 on the next successful change. An unreadable library is preserved for recovery. A stale tab will ask you to reload before saving.
+Account libraries use one versioned Supabase record per user, with an 8 MiB limit on the stored JSON. Preview files are stored separately in the private `personal-previews` bucket. Signing out closes the account workspace. A failed cloud request offers a retry and keeps guest data separate.
 
-**Export before changing domains, clearing site data or switching devices.** Storage belongs to one browser profile and origin. Anyone with access to that browser profile can read it. Keep secrets out of prompts and backups.
+Guest records stay in `localStorage` under `prompt-arch-library-v1`. Preview files stay in the `media` store of the existing IndexedDB database `prompt-arch-media-v1`. The app accepts legacy arrays and objects with a prompts array. It writes version 3 on the next successful change. An unreadable library is preserved for recovery. A stale tab will ask you to reload before saving.
 
-Use **Import & export** for a JSON backup. Select **Include uploaded previews** to embed files as data URLs. Otherwise only text, metadata, built-in cover names, favorites and collections travel. The total backup limit is 48 MB including base64 encoding. Keep separate copies of large originals. Local images can be up to 5 MB and videos up to 20 MB. Browsers enforce their own storage quotas.
+**Export guest data before changing domains, clearing site data or switching devices.** Guest storage belongs to one browser profile and origin. Anyone with access to that browser profile can read it. Keep secrets out of prompts and backups.
 
-Import JSON, plain text, Markdown, `.prompt` or `.prompts`. Import accepts up to 48 MB per selection and 12 MB per non-JSON file. Review the totals before merging. Matching title and content pairs are skipped. Invalid previews are counted as skipped while usable text is retained. Imported records and attachments get fresh IDs. Existing records are never overwritten. To restore from a backup to a fresh device, remove the starter prompts first if you want only your own library.
+Use **Import & export** for a JSON backup. Select **Include uploaded previews** to embed files as data URLs. Otherwise only text, metadata, built-in cover names, favorites and collections travel. The total backup limit is 48 MB including base64 encoding. Keep separate copies of large originals. Private and guest images can be up to 5 MB and videos up to 20 MB. Browsers enforce their own storage quotas.
+
+Import JSON, plain text, Markdown, `.prompt` or `.prompts`. Import accepts up to 48 MB per selection and 12 MB per non-JSON file. Review the totals before merging. Matching title and content pairs are skipped. Invalid previews are counted as skipped while usable text is retained. Imported records and attachments get fresh IDs. Existing records are never overwritten. To restore a guest backup on a fresh device, remove the starter prompts first if you want only your own library.
 
 Example JSON input
 
@@ -74,7 +82,7 @@ The PostgreSQL suite uses PGlite with stand-ins for Supabase's Auth and Storage 
 | --- | --- |
 | `src/main.tsx`, `src/Library.tsx` | Workspace, navigation, search, grid, list and main actions |
 | `src/Editor.tsx`, `src/ui.tsx`, `src/dialogs.tsx` | Editing, variable filling, copy controls, backups and accounts |
-| `src/model.ts`, `src/media.ts` | Validation, compatibility, serialization, search and IndexedDB |
+| `src/useLibrary.ts`, `src/model.ts`, `src/media.ts` | Account and guest storage, conflict handling, validation, search, backups and previews |
 | `src/starters.ts`, `src/templates.ts`, `public/covers/` | Original example prompts, templates and WebP covers |
 | `src/Community.tsx`, `src/cloud.ts`, `src/config.ts` | On-demand community UI, Supabase client, auth, uploads and moderation |
 | `src/styles.css` | Theme tokens, responsive layouts, reduced-motion and focus styles |

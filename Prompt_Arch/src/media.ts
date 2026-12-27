@@ -32,11 +32,37 @@ async function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjec
     tx.onabort = () => reject(tx.error || Error('Preview storage unavailable.'))
   })
 }
-export const storeBlob = (id: string, blob: Blob) =>
-  transaction('readwrite', (s) => s.put({ id, blob, type: blob.type }))
-export const removeBlob = (id: string) => transaction('readwrite', (s) => s.delete(id))
-export const getBlob = async (id: string): Promise<Blob | undefined> =>
-  (await transaction('readonly', (s) => s.get(id)))?.blob
+export function mediaKey(owner?: string) {
+  return (owner ? 'personal:' + owner + '/' : '') + crypto.randomUUID()
+}
+function remotePath(id: string) {
+  if (!id.startsWith('personal:')) return null
+  const path = id.slice('personal:'.length)
+  if (!/^[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(path)) throw Error('Invalid preview reference.')
+  return path
+}
+export async function storeBlob(id: string, blob: Blob) {
+  const path = remotePath(id)
+  if (!path) return transaction('readwrite', (s) => s.put({ id, blob, type: blob.type }))
+  const { personalBucket } = await import('./cloud')
+  const { error } = await personalBucket().upload(path, blob, { contentType: blob.type, cacheControl: '0' })
+  if (error) throw Error('Could not upload this private preview. Check the file size and connection.')
+}
+export async function removeBlob(id: string) {
+  const path = remotePath(id)
+  if (!path) return transaction('readwrite', (s) => s.delete(id))
+  const { personalBucket } = await import('./cloud')
+  const { error } = await personalBucket().remove([path])
+  if (error) throw Error('Could not remove the private preview.')
+}
+export async function getBlob(id: string): Promise<Blob | undefined> {
+  const path = remotePath(id)
+  if (!path) return (await transaction('readonly', (s) => s.get(id)))?.blob
+  const { personalBucket } = await import('./cloud')
+  const { data, error } = await personalBucket().download(path)
+  if (error) throw Error('Could not read this private preview.')
+  return data
+}
 
 // JSON backups can carry inline previews. Decode only the exact types accepted by
 // the editor and always allocate new local IDs, even for backups from this browser.

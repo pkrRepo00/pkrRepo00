@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronRight, LogOut, Trash2 } from 'lucide-react'
-import { backup, mergeFiles, type Library, type Prompt } from './model'
+import { backup, readLibrary, storageKey, mergeFiles, type Library, type Prompt } from './model'
 import type { Account } from './cloud'
 import { configured } from './config'
-import { removeBlob, storeBlob } from './media'
+import { mediaKey, removeBlob, storeBlob } from './media'
 import { Modal } from './ui'
 type Close = { close: () => void }
 
@@ -56,16 +56,16 @@ export function CollectionForm({
   close,
   name = '',
   save,
-}: Close & { name?: string; save: (value: string) => void }) {
+}: Close & { name?: string; save: (value: string) => Promise<void> }) {
   const [value, setValue] = useState(name)
   const [error, setError] = useState('')
   return (
     <Modal title={name ? 'Rename collection' : 'New collection'} close={close}>
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
           try {
-            save(value.trim())
+            await save(value.trim())
           } catch (err) {
             if (err instanceof Error) setError(err.message)
           }
@@ -105,13 +105,15 @@ export function transferDownload(content: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 3000)
 }
 export function Transfer({
+  owner,
   library,
   close,
   apply,
   adminPublish,
 }: Close & {
+  owner?: string
   library: Library
-  apply: (lib: Library, message: string) => void
+  apply: (lib: Library, message: string) => Promise<void>
   adminPublish?: (items: Prompt[]) => Promise<void>
 }) {
   const [error, setError] = useState('')
@@ -129,6 +131,28 @@ export function Transfer({
     }
   }
   const [pending, setPending] = useState<Awaited<ReturnType<typeof mergeFiles>>>()
+  async function previewGuest() {
+    setBusy(true)
+    setError('')
+    setPending(undefined)
+    try {
+      const raw = localStorage.getItem(storageKey)
+      if (!raw) throw Error('No saved guest library in this browser.')
+      const guest = readLibrary(raw)
+      const prompts = guest.prompts.filter((p) => !p.starter)
+      if (prompts.some((p) => p.mediaId.startsWith('personal:')))
+        throw Error('Invalid guest preview reference.')
+      const file = new File([await backup({ ...guest, prompts }, true)], 'guest.json')
+      const result = await mergeFiles(library, [file])
+      if (!result.count && result.library.categories.length === library.categories.length)
+        throw Error('No new guest prompts or collections to import.')
+      setPending(result)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to read guest library.')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <Modal title={adminPublish ? 'Import public prompts' : 'Import & export'} close={close} locked={busy}>
       <div className="scrollable">
@@ -153,6 +177,17 @@ export function Transfer({
             </button>
             <hr />
             <h3>Import prompts</h3>
+            {owner && (
+              <>
+                <p>
+                  Copy saved guest prompts and previews from this browser into your private account. Starter
+                  examples are excluded. The originals stay on this device.
+                </p>
+                <button disabled={busy} className="secondary" onClick={previewGuest}>
+                  Review browser prompts
+                </button>
+              </>
+            )}
             <p>
               Merge JSON, Markdown, TXT or .prompt files. Existing prompts are kept. Identical titles and
               content are skipped.
@@ -201,6 +236,16 @@ export function Transfer({
             {pending.attachments.size === 1 ? 'preview' : 'previews'} · {pending.skipped} skipped
           </p>
         )}
+        {pending && pending.count > 0 && (
+          <details>
+            <summary>Review prompt titles</summary>
+            <ul>
+              {pending.library.prompts.slice(0, pending.count).map((prompt) => (
+                <li key={prompt.id}>{prompt.title}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         {error && <p role="alert">{error}</p>}
       </div>
       <footer>
@@ -218,16 +263,24 @@ export function Transfer({
               else {
                 const written: string[] = []
                 try {
+                  const ids = new Map<string, string>()
                   for (const [id, file] of pending.attachments) {
-                    await storeBlob(id, file)
-                    written.push(id)
+                    const key = owner ? mediaKey(owner) : id
+                    await storeBlob(key, file)
+                    written.push(key)
+                    ids.set(id, key)
                   }
-                  apply(
-                    pending.library,
+                  await apply(
+                    {
+                      ...pending.library,
+                      prompts: pending.library.prompts.map((p) =>
+                        ids.has(p.mediaId) ? { ...p, mediaId: ids.get(p.mediaId)! } : p,
+                      ),
+                    },
                     'Imported ' + pending.count + (pending.count === 1 ? ' prompt' : ' prompts'),
                   )
                 } catch (e) {
-                  await Promise.allSettled(written.map(removeBlob))
+                  if (!owner) await Promise.allSettled(written.map(removeBlob))
                   throw e
                 }
               }
@@ -245,12 +298,19 @@ export function Transfer({
 }
 
 export function Settings({
+  personal,
   close,
   theme,
   toggle,
   exampleCount,
   remove,
-}: Close & { theme: string; toggle: () => void; exampleCount: number; remove: () => void }) {
+}: Close & {
+  personal: boolean
+  theme: string
+  toggle: () => void
+  exampleCount: number
+  remove: () => void
+}) {
   return (
     <Modal title="Settings" close={close}>
       <div className="scrollable">
@@ -262,10 +322,11 @@ export function Settings({
           </span>
         </button>
         <hr />
-        <h3>Local library</h3>
+        <h3>{personal ? 'My library' : 'Guest library'}</h3>
         <p>
-          Prompts are stored in this browser, even after signing in. Export your library before clearing site
-          data or changing devices. Sign in to contribute to the community.
+          {personal
+            ? 'Your prompts, favorites, collections and previews are private to your account. Refresh My library to see changes from another device. Only prompts you explicitly share can appear in Community.'
+            : 'Guest prompts stay in this browser. Sign in for a private library across devices. You can choose to import guest prompts after signing in.'}
         </p>
         {!!exampleCount && (
           <button className="secondary" onClick={remove}>
@@ -327,11 +388,7 @@ export function AccountDialog({
     }
   }
   return (
-    <Modal
-      title={account ? 'Community account' : signup ? 'Create account' : 'Sign in'}
-      close={close}
-      locked={busy}
-    >
+    <Modal title={account ? 'My account' : signup ? 'Create account' : 'Sign in'} close={close} locked={busy}>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -340,14 +397,16 @@ export function AccountDialog({
       >
         <div className="scrollable">
           {!configured ? (
-            <p role="alert">Supabase configuration is incomplete. Your private library is still available.</p>
+            <p role="alert">Supabase configuration is incomplete. Your guest library is still available.</p>
           ) : account ? (
             <>
               <p>
                 {account.email}
                 {account.admin ? ' · Administrator' : ''}
               </p>
-              <p>Signing out leaves this device’s library intact.</p>
+              <p>
+                Signing out closes your private library on this device. Guest prompts stay in this browser.
+              </p>
               <button type="button" disabled={busy} className="secondary" onClick={() => auth('logout')}>
                 <LogOut />
                 Sign out
@@ -355,7 +414,10 @@ export function AccountDialog({
             </>
           ) : (
             <>
-              <p>Share prompts with the community. Your personal library stays on this device.</p>
+              <p>
+                Access your private library on any device and save public prompts from Community. Guest
+                prompts stay separate until you import them.
+              </p>
               <button type="button" disabled={busy} className="secondary full" onClick={() => auth('google')}>
                 Continue with Google
               </button>

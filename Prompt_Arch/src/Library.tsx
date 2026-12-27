@@ -124,7 +124,7 @@ export function Sidebar({
                   onClick={() => navigate(name)}
                 >
                   <Icon />
-                  {name}
+                  {email && name === 'All prompts' ? 'My library' : name}
                   {count !== null && <span className="count">{count}</span>}
                 </button>
               )
@@ -169,7 +169,7 @@ export function Sidebar({
             </span>
             <span className="account-name">
               <strong className="truncate">{email || 'Guest user'}</strong>
-              <small>{email ? 'Community account' : 'Sign in'}</small>
+              <small>{email ? 'My account' : 'Sign in'}</small>
             </span>
             {email ? <Ellipsis /> : <LogIn />}
           </button>

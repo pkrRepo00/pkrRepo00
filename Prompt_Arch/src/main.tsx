@@ -1,14 +1,22 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BookmarkPlus, CopyPlus, Ellipsis, Globe2, Pencil, Trash2, X } from 'lucide-react'
+import {
+  BookmarkPlus,
+  CopyPlus,
+  Ellipsis,
+  Globe2,
+  LockKeyhole,
+  RefreshCw,
+  Pencil,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { Library, Sidebar, Topbar } from './Library'
 import { AccountDialog, CollectionForm, Confirm, Settings, Transfer, transferDownload } from './dialogs'
 import { Details, Popover } from './ui'
 import {
   withCategories,
   normalize,
-  persist,
-  readLibrary,
   storageKey,
   type Library as Data,
   type Prompt,
@@ -16,7 +24,8 @@ import {
   type Sort,
   type View,
 } from './model'
-import { getBlob, removeBlob, storeBlob } from './media'
+import { useLibrary } from './useLibrary'
+import { mediaKey, getBlob, removeBlob, storeBlob } from './media'
 import { configured, url } from './config'
 import type { Account } from './cloud'
 import type { Draft, Mode } from './Editor'
@@ -25,15 +34,6 @@ import './styles.css'
 const Editor = lazy(() => import('./Editor'))
 const Community = lazy(() => import('./Community'))
 
-function init() {
-  let raw = null
-  try {
-    raw = localStorage.getItem(storageKey)
-    return { raw, data: readLibrary(raw), failed: false }
-  } catch {
-    return { raw, data: { prompts: [], categories: [] }, failed: true }
-  }
-}
 function pref(key: string, value?: string) {
   try {
     if (value !== undefined) localStorage.setItem('pa-' + key, value)
@@ -64,10 +64,54 @@ type Panel =
   | 'delete'
   | 'details'
   | 'edit'
-function App() {
-  const [initial] = useState(init)
-  const raw = useRef(initial.raw)
-  const [data, setData] = useState<Data>(initial.data)
+function Root() {
+  const [account, setAccount] = useState<Account | null | undefined>(() => (hasSession() ? undefined : null))
+  const [connect, setConnect] = useState(hasSession)
+  const [authMessage, warn] = useState('')
+  useEffect(() => {
+    if (!connect || !configured) return
+    let live = true,
+      stop: (() => void) | undefined
+    import('./cloud')
+      .then((api) => {
+        if (live) stop = api.subscribe(setAccount, warn)
+      })
+      .catch(() => {
+        warn('Sign-in service unavailable.')
+        setAccount(null)
+      })
+    return () => {
+      live = false
+      stop?.()
+    }
+  }, [connect])
+  useEffect(() => {
+    const sync = (e: StorageEvent) => {
+      if (e.key?.endsWith('-auth-token') && hasSession()) setConnect(true)
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+  if (account === undefined && configured)
+    return (
+      <main className="empty" role="status">
+        Opening your library…
+      </main>
+    )
+  return (
+    <>
+      {authMessage && (
+        <button className="banner" onClick={() => warn('')}>
+          {authMessage} ×
+        </button>
+      )}
+      <App key={account?.id || 'guest'} account={account ?? null} connect={() => setConnect(true)} />
+    </>
+  )
+}
+
+function App({ account, connect }: { account: Account | null; connect: () => void }) {
+  const { initial, data, commit, loading, error, saving, reload } = useLibrary(account?.id)
   const [view, setView] = useState<View>('All prompts')
   const [category, setCategory] = useState('')
   const [query, search] = useState('')
@@ -81,8 +125,6 @@ function App() {
   const [draft, setDraft] = useState<Draft>()
   const [selected, select] = useState<Prompt | PublicPrompt>()
   const [notice, setNotice] = useState('')
-  const [account, setAccount] = useState<Account | null>(null)
-  const [connect, setConnect] = useState(hasSession)
   const [refresh, setRefresh] = useState(0)
   const [stale, setStale] = useState(false)
   const cloud = view === 'Community'
@@ -114,20 +156,6 @@ function App() {
     return () => clearTimeout(timer)
   }, [notice])
   useEffect(() => {
-    if (!connect || !configured) return
-    let live = true,
-      stop: (() => void) | undefined
-    import('./cloud')
-      .then((api) => {
-        if (live) stop = api.subscribe(setAccount, setNotice)
-      })
-      .catch(() => setNotice('Community service unavailable'))
-    return () => {
-      live = false
-      stop?.()
-    }
-  }, [connect])
-  useEffect(() => {
     function sync(e: StorageEvent) {
       if (!e.key || e.key === storageKey) setStale(true)
     }
@@ -144,7 +172,7 @@ function App() {
   function show(next?: Panel) {
     setDrawer(false)
     setPanel(next)
-    if (next === 'account') setConnect(true)
+    if (next === 'account') connect()
   }
   const close = () => {
     show()
@@ -158,25 +186,15 @@ function App() {
     filter('')
     setDrawer(false)
     order(next === 'Recent' || next === 'Community' ? 'Newest first' : 'Last edited')
-    if (next === 'Community') setConnect(true)
+    if (next === 'Community') connect()
     window.scrollTo(0, 0)
   }
   function done(s: string) {
     close()
     setNotice(s)
   }
-  function commit(lib: Data) {
-    if (initial.failed) throw Error('Library unavailable. Your previous data has been preserved.')
-    try {
-      raw.current = persist(lib, raw.current, localStorage)
-    } catch (e) {
-      if (e instanceof Error && !(e instanceof DOMException)) throw e
-      throw Error('Could not save. Check browser storage permissions and free space.')
-    }
-    setData(lib)
-  }
-  function change(lib: Data, s: string) {
-    commit(lib)
+  async function change(lib: Data, s: string) {
+    await commit(lib)
     navigate('All prompts')
     done(s)
   }
@@ -215,13 +233,14 @@ function App() {
     show('edit')
   }
   function create() {
-    if (!cloud) edit()
+    if (!cloud && (loading || error || saving)) setNotice('Wait for your library to finish syncing.')
+    else if (!cloud) edit()
     else if (!account) show('account')
     else edit(account.admin ? 'publish' : 'submit')
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (panel || drawer || e.isComposing) return
+      if (panel || drawer || e.isComposing || loading || error || saving) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         document.querySelector<HTMLButtonElement>('.mobile-find')?.click()
@@ -253,15 +272,17 @@ function App() {
     }
     const previous = prompts.find((item) => item.id === p.id)
     const blob = file || (draft.mode === 'duplicate' && p.mediaId ? await getBlob(p.mediaId) : null)
+    if (draft.mode === 'duplicate' && p.mediaId && !blob)
+      throw Error('Preview unavailable. Remove it before duplicating.')
     if (blob) {
-      p.mediaId = crypto.randomUUID()
+      p.mediaId = mediaKey(account?.id)
       await storeBlob(p.mediaId, blob)
     } else if (draft.mode === 'duplicate') p.mediaId = ''
     const next = previous ? prompts.map((i) => (i === previous ? p : i)) : [p, ...prompts]
     try {
-      commit(withCategories(next, categories))
+      await commit(withCategories(next, categories))
     } catch (e) {
-      if (blob) await removeBlob(p.mediaId).catch(() => {})
+      if (blob && !account) await removeBlob(p.mediaId).catch(() => {})
       throw e
     }
     if (
@@ -282,7 +303,7 @@ function App() {
       navigate('All prompts')
     done(previous ? 'Changes saved' : 'Prompt saved')
   }
-  function savePublic(p: PublicPrompt) {
+  async function savePublic(p: PublicPrompt) {
     if (prompts.some((item) => item.content === p.content && item.title === p.title)) {
       done('Already in your library')
       return
@@ -290,13 +311,13 @@ function App() {
     const now = new Date().toISOString()
     const item = normalize({ ...p, id: '', mediaType: '', createdAt: now, updatedAt: now })
     try {
-      commit(withCategories([item, ...prompts], categories))
+      await commit(withCategories([item, ...prompts], categories))
       done(p.mediaUrl ? 'Prompt saved without the public media' : 'Saved to your library')
     } catch (e) {
       done((e as Error).message)
     }
   }
-  function saveCategory(name: string) {
+  async function saveCategory(name: string) {
     if (
       !name ||
       [...categories, 'Uncategorized'].some(
@@ -305,7 +326,7 @@ function App() {
     )
       throw Error('Use a unique collection name.')
     const rename = panel === 'rename'
-    commit({
+    await commit({
       categories: rename ? categories.map((c) => (c === category ? name : c)) : [...categories, name],
       prompts: rename
         ? prompts.map((p) => (p.category === category ? { ...p, category: name, starter: false } : p))
@@ -331,6 +352,7 @@ function App() {
     select(p)
     show('details')
   }
+  const blocked = loading || !!error || saving
   const space = !!category && category !== 'Uncategorized'
   return (
     <div className={'shell' + (collapsed ? ' collapsed' : '')}>
@@ -340,9 +362,9 @@ function App() {
         categories={categories}
         prompts={prompts}
         navigate={navigate}
-        add={() => show('collection')}
+        add={() => (blocked ? setNotice('Private library unavailable while syncing.') : show('collection'))}
         settings={() => show('settings')}
-        transfer={() => show('transfer')}
+        transfer={() => (blocked ? setNotice('Wait for your library to load.') : show('transfer'))}
         account={() => show('account')}
         email={account?.email}
         open={drawer}
@@ -368,7 +390,7 @@ function App() {
               )}
             </p>
           )}
-          {stale && (
+          {stale && !account && (
             <p className="banner" role="alert">
               Your library changed in another tab.{' '}
               <button onClick={() => location.reload()}>Reload library</button>
@@ -391,26 +413,67 @@ function App() {
             <Library
               {...shared}
               prompts={active}
-              title={category || view}
+              title={category || (account && view === 'All prompts' ? 'My library' : view)}
+              status={
+                loading ? (
+                  <div role="status" className="empty">
+                    Loading private library…
+                  </div>
+                ) : error ? (
+                  <div className="empty">
+                    <p role="alert">{error}</p>
+                    <button className="secondary" onClick={reload}>
+                      Try again
+                    </button>
+                  </div>
+                ) : null
+              }
+              before={
+                account &&
+                view === 'All prompts' &&
+                !category &&
+                !loading &&
+                !error && (
+                  <div className="personal-line">
+                    <LockKeyhole />
+                    <span>{saving ? 'Saving…' : 'Private to your account'}</span>
+                    <button disabled={blocked} onClick={() => show('transfer')}>
+                      Import prompts
+                    </button>
+                  </div>
+                )
+              }
               heading={
-                space && (
-                  <Popover label="Manage collection" className="icon" button={<Ellipsis />} align="left">
-                    <button onClick={() => show('rename')}>
-                      <Pencil />
-                      Rename
-                    </button>
-                    <button className="red" onClick={() => show('remove')}>
-                      <Trash2 />
-                      Delete collection
-                    </button>
-                  </Popover>
+                account && !category && view === 'All prompts' ? (
+                  <button
+                    className="icon"
+                    title="Refresh library"
+                    aria-label="Refresh library"
+                    onClick={reload}
+                    disabled={blocked}
+                  >
+                    <RefreshCw />
+                  </button>
+                ) : (
+                  space && (
+                    <Popover label="Manage collection" className="icon" button={<Ellipsis />} align="left">
+                      <button onClick={() => show('rename')}>
+                        <Pencil />
+                        Rename
+                      </button>
+                      <button className="red" onClick={() => show('remove')}>
+                        <Trash2 />
+                        Delete collection
+                      </button>
+                    </Popover>
+                  )
                 )
               }
               actions={{
                 open,
-                star: (p) => {
+                star: async (p) => {
                   try {
-                    commit({
+                    await commit({
                       ...data,
                       prompts: prompts.map((i) => (i === p ? { ...i, favorite: !i.favorite } : i)),
                     })
@@ -459,13 +522,23 @@ function App() {
                 ) : (
                   <>
                     <h2>{category ? 'This collection is empty' : 'Your library is empty'}</h2>
-                    <p>Save a prompt here or import a library from your device.</p>
+                    <p>
+                      {account
+                        ? 'Create a private prompt or save a copy from Community.'
+                        : 'Save a prompt here or import a library from your device.'}
+                    </p>
                     <button className="secondary" onClick={create}>
                       Create a prompt
                     </button>
-                    <button className="link" onClick={() => show('transfer')}>
-                      Import prompts
-                    </button>
+                    {account ? (
+                      <button className="link" onClick={() => navigate('Community')}>
+                        Browse public prompts
+                      </button>
+                    ) : (
+                      <button className="link" onClick={() => show('transfer')}>
+                        Import prompts
+                      </button>
+                    )}
                   </>
                 )
               }
@@ -483,6 +556,7 @@ function App() {
         >
           <Editor
             {...draft}
+            personal={!!account}
             categories={
               cloud
                 ? [
@@ -527,7 +601,7 @@ function App() {
         />
       )}
       {panel === 'account' && <AccountDialog account={account} close={close} done={done} />}
-      {panel === 'transfer' && <Transfer library={data} close={close} apply={change} />}
+      {panel === 'transfer' && <Transfer owner={account?.id} library={data} close={close} apply={change} />}
       {panel === 'bulk' && account?.admin && (
         <Transfer
           library={data}
@@ -546,6 +620,7 @@ function App() {
           close={close}
           theme={theme}
           toggle={toggleTheme}
+          personal={!!account}
           exampleCount={starterCount}
           remove={() => show('clear')}
         />
@@ -589,12 +664,18 @@ function App() {
         <Confirm
           close={close}
           title="Delete prompt?"
-          body={'“' + selected.title + '” and its preview will be removed from this device.'}
+          body={
+            account
+              ? '“' +
+                selected.title +
+                '” and its preview will be removed from your private library on all devices.'
+              : '“' + selected.title + '” and its preview will be removed from this browser.'
+          }
           danger
           label="Delete prompt"
-          action={() => {
+          action={async () => {
             const next = prompts.filter((p) => p.id !== selected.id)
-            commit({ ...data, prompts: next })
+            await commit({ ...data, prompts: next })
             if (selected.mediaId && !next.some((p) => p.mediaId === selected.mediaId))
               void removeBlob(selected.mediaId).catch(() => {})
             if (category === 'Uncategorized' && active.length === 1) navigate('All prompts')
@@ -619,4 +700,4 @@ if (location.hostname === 'prompt-arch.pages.dev') {
   target.host = 'prompt-arch-orpin.vercel.app'
   target.protocol = 'https:'
   location.replace(target.href)
-} else createRoot(document.getElementById('root')!).render(<App />)
+} else createRoot(document.getElementById('root')!).render(<Root />)

@@ -29,11 +29,16 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     `)
     const sql = await readFile('supabase/schema.sql', 'utf8')
     const update = await readFile('supabase/migrations/20261226162528_archive_access_and_review.sql', 'utf8')
-    assert.ok(sql.endsWith(update.split('begin;\n')[1]))
+    const personal = await readFile(
+      'supabase/migrations/20261227054223_personal_prompt_libraries.sql',
+      'utf8',
+    )
+    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal))
     await db.exec(sql)
     await db.exec(await readFile('supabase/migrations/20261020_prompt_arch_community_security.sql', 'utf8'))
     await db.exec(await readFile('supabase/migrations/20261020_visual_prompt_metadata.sql', 'utf8'))
     await db.exec(update)
+    await db.exec(personal)
     await db.exec(`
       insert into auth.users (id,email) values ('${owner}','user@example.org'),('${admin}','admin@example.org'),('${other}','other@example.org');
       update public.profiles set role='admin' where id='${admin}';
@@ -48,7 +53,40 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     assert.deepEqual(await rows('select title from public.prompts'), [{ title: 'Curated' }])
     assert.deepEqual(await rows('select title from public.community_prompts'), [])
     await assert.rejects(rows('select * from public.profiles'), /permission denied/)
+    await assert.rejects(rows('select * from personal_libraries'), /permission denied/)
     await login(owner)
+    const payload = JSON.stringify({ prompts: [{ title: 'Private notes' }], categories: [] })
+    await rows(`insert into personal_libraries (user_id,library) values ('${owner}','${payload}')`)
+    await rows(`insert into storage.objects values ('personal-previews','${owner}/private.jpg')`)
+    await assert.rejects(
+      rows(`insert into personal_libraries (user_id,library) values ('${other}','${payload}')`),
+      /row-level security/,
+    )
+    assert.equal(
+      (await rows(`update personal_libraries set revision=gen_random_uuid() returning user_id`)).length,
+      1,
+    )
+    assert.deepEqual(
+      await rows(
+        `update personal_libraries set revision=gen_random_uuid() where revision='${sid}' returning user_id`,
+      ),
+      [],
+    )
+    for (const account of [other, admin]) {
+      await login(account)
+      assert.deepEqual(await rows('select * from personal_libraries'), [])
+      assert.deepEqual(
+        await rows('update personal_libraries set revision=gen_random_uuid() returning user_id'),
+        [],
+      )
+      assert.deepEqual(await rows(`select * from storage.objects where bucket_id='personal-previews'`), [])
+      assert.deepEqual(
+        await rows(`delete from storage.objects where bucket_id='personal-previews' returning name`),
+        [],
+      )
+    }
+    await login(owner)
+    assert.equal((await rows('select * from storage.objects')).length, 1)
     await assert.rejects(
       rows(`insert into public.community_prompts(title,content,created_by,media_url,media_type)
       values ('Wrong folder','body','${owner}','private:${other}/one.webp','image/webp')`),

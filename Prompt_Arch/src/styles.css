@@ -1796,3 +1796,32 @@ dt {
     margin-block: 12px;
   }
 }
+
+.personal-line {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.personal-line svg {
+  height: 15px;
+  width: 15px;
+}
+.personal-line button {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 550;
+}
+.personal-line button:hover {
+  text-decoration: underline;
+}
+@media (max-width: 520px) {
+  .personal-line {
+    font-size: 12px;
+  }
+  .heading:has([aria-label='Refresh library']) .total {
+    display: none;
+  }
+}

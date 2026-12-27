@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { url, key, configured } from './config'
-import { normalize, type Prompt, type PublicPrompt } from './model'
+import { collections } from './starters'
+import { readLibrary, type Library, normalize, type Prompt, type PublicPrompt } from './model'
 import { checkMedia } from './media'
 
 const db = configured
@@ -180,4 +181,40 @@ export async function moderate(item: PublicPrompt, approve: boolean) {
           .select('id')
           .single()
   if (error) throw Error('Review failed. Refresh the queue and check your permissions.')
+}
+
+// Keep the owner filter even with RLS so a sign-in change cannot redirect an in-flight write.
+export async function readPersonal(owner: string) {
+  const { data, error } = await client()
+    .from('personal_libraries')
+    .select('revision,library')
+    .eq('user_id', owner)
+    .maybeSingle()
+  if (error) throw Error('Could not load your private library. Check your connection and retry.')
+  if (!data) return { revision: null, library: { prompts: [], categories: [...collections] } }
+  if (!data.revision || !data.library) throw Error('Your library could not be read safely.')
+  const library = readLibrary(JSON.stringify(data.library))
+  if (library.prompts.some((p) => p.mediaId && !p.mediaId.startsWith('personal:' + owner + '/')))
+    throw Error('A preview in this library has an invalid reference.')
+  return { revision: String(data.revision), library }
+}
+
+export async function writePersonal(owner: string, expected: string | null, library: Library) {
+  const revision = crypto.randomUUID()
+  const table = client().from('personal_libraries')
+  const mutation = expected
+    ? table.update({ library, revision }).eq('user_id', owner).eq('revision', expected)
+    : table.insert({ user_id: owner, library, revision })
+  const { data, error } = await mutation.select('revision').maybeSingle()
+  if (error?.code === '23505' || (!error && !data))
+    throw Error('Your library changed on another device. Copy any edits and reload before saving.')
+  if (error?.code === '23514')
+    throw Error('This library exceeds the 8 MB text limit. Export a backup and reduce the import size.')
+  if (error || data?.revision !== revision)
+    throw Error('Could not confirm the save. Check your connection and reload to verify your library.')
+  return revision
+}
+
+export function personalBucket() {
+  return client().storage.from('personal-previews')
 }

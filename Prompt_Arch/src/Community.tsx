@@ -31,6 +31,13 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
   const active = account?.admin ? feed : Math.min(feed, 1)
   const pending = active >= 2
   const fallback = !offset && !!error && active === 0
+  const curated =
+    active === 0
+      ? builtIn.filter(
+          (sample) => !items.some((p) => sample.title === p.title && sample.content === p.content),
+        )
+      : []
+  const visible = [...items, ...curated]
   function update() {
     setOffset(0)
     setReload((r) => r + 1)
@@ -69,7 +76,7 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
       <Library
         {...filters}
         title="Community"
-        prompts={fallback ? builtIn : items}
+        prompts={visible}
         heading={
           <button className="icon" aria-label="Refresh archive" onClick={update}>
             <RefreshCw />
@@ -101,7 +108,7 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
             {fallback && (
               <div className="feed-note">
                 <p role="status">
-                  The archive is offline. You can still browse and save these built-in templates.
+                  The archive is offline. You can still browse and save these built-in prompts.
                 </p>
                 <button className="link" onClick={update}>
                   Try again
@@ -110,7 +117,7 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
             )}
             {more && (
               <p className="feed-note">
-                Search covers the {items.length} loaded prompts. Load more below to expand your search.
+                Search covers the {visible.length} loaded prompts. Load more below to expand your search.
               </p>
             )}
           </>
