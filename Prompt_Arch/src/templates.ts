@@ -122,11 +122,12 @@ export const builtIn: PublicPrompt[] = [
       ...example,
       favorite: false,
       cover: covers[index],
-      id: 'curated-' + index,
+      id: 'example-' + covers[index],
       createdAt: release,
     }),
     mediaUrl: '',
     source: 'prompts' as const,
+    status: 'published' as const,
   })),
   ...Object.entries(templateLabels).map(([key, title], index) => ({
     ...normalize({
@@ -139,5 +140,6 @@ export const builtIn: PublicPrompt[] = [
     }),
     mediaUrl: '',
     source: 'prompts' as const,
+    status: 'published' as const,
   })),
 ]

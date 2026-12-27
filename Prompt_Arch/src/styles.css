@@ -1849,3 +1849,15 @@ dt {
   color: var(--muted);
   font-weight: 400;
 }
+.public-link,
+.public-link button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-height: 32px;
+}
+.public-link span {
+  color: var(--muted);
+  font-size: 13px;
+}

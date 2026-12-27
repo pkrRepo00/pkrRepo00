@@ -116,6 +116,27 @@ export async function browse(
   if (error) throw Error('Could not reach the community archive. Check your connection and try again.')
   // PostgREST ranges are inclusive. Sign only the 50 entries the user can actually see.
   const data = page.slice(0, pageSize)
+  return { prompts: await withPreviews(data, source), more: page.length > pageSize }
+}
+
+export async function publishedPrompt(
+  source: 'prompts' | 'community_prompts',
+  id: string,
+  signal: AbortSignal,
+) {
+  // The explicit publication filter applies even for an administrator or the original author.
+  const { data, error } = await client()
+    .from(source)
+    .select(fields)
+    .eq('id', id)
+    .eq('status', 'published')
+    .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(9000)]))
+    .maybeSingle()
+  if (error) throw Error('Could not open this public prompt.')
+  if (data?.status !== 'published' || data.id !== id) return
+  return (await withPreviews([data], source))[0]
+}
+async function withPreviews(data: Record<string, unknown>[], source: PublicPrompt['source']) {
   const prompts = data.map((item) => toPublic(item, source))
   const paths = data
     .map((row) => String(row.media_url || ''))
@@ -129,7 +150,7 @@ export async function browse(
         prompts[i].mediaUrl = urls.get(String(row.media_url).slice(8)) || ''
     }
   }
-  return { prompts, more: page.length > pageSize }
+  return prompts
 }
 function payload(p: Prompt, userId: string) {
   if (p.content.length > 50000 || !p.content.trim())

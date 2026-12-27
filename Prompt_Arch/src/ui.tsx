@@ -8,6 +8,7 @@ import {
   Copy,
   FileText,
   Image as Picture,
+  Link2,
   Microscope,
   Type,
   Video,
@@ -16,6 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { type Prompt, type PublicPrompt, clipboard, fill, fieldNames, settingsList } from './model'
+import { publicLink } from './links'
 import { getBlob } from './media'
 
 export const icons: Record<string, LucideIcon> = {
@@ -268,6 +270,8 @@ export function CopyButton({
 export function Details({ p, close, actions }: { p: Prompt; close: () => void; actions: ReactNode }) {
   const [fields, setFields] = useState<Record<string, string>>({})
   const [include, setInclude] = useState(true)
+  const link = 'source' in p ? publicLink(p as PublicPrompt) : ''
+  const [linkNotice, setLinkNotice] = useState('')
   const variables = fieldNames(p.content)
   const meta = settingsList(p)
   return (
@@ -277,6 +281,20 @@ export function Details({ p, close, actions }: { p: Prompt; close: () => void; a
           <TypeIcon type={p.promptType} />
           {p.promptType} · {p.category} · {new Date(p.updatedAt).toLocaleDateString()}
         </div>
+        {link && (
+          <div className="public-link">
+            <button
+              className="link"
+              onClick={async () =>
+                setLinkNotice((await writeText(link)) ? 'Link copied' : 'Could not copy link')
+              }
+            >
+              <Link2 size={16} />
+              Copy public link
+            </button>
+            <span role="status">{linkNotice}</span>
+          </div>
+        )}
         {p.mediaId || p.cover || ('mediaUrl' in p && p.mediaUrl) ? (
           <div className="full-preview">
             <Cover p={p} detail />

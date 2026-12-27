@@ -356,6 +356,9 @@ test('submission history is scoped to the author and stays separate from publish
   await button(p, 'Send for review').click()
   await expect(button(p, 'My submissions')).toHaveAttribute('aria-pressed', 'true')
   await expect(p.locator('article')).toContainText('In review')
+  await button(p, 'Member draft').click()
+  await expect(button(p, 'Copy public link')).toHaveCount(0)
+  await button(p, 'Close dialog').click()
   await expect(button(p, 'Approve')).toHaveCount(0)
   status = 'hidden'
   await button(p, 'Refresh archive').click()
@@ -422,4 +425,57 @@ test('offscreen account previews wait until the user scrolls near them', async (
   await expect(cards.last().locator('img')).toHaveCount(0)
   await cards.last().scrollIntoViewIfNeeded()
   await expect(cards.last().locator('img')).toHaveAttribute('src', /^blob:/)
+})
+
+test('copy public link opens a bundled prompt in a fresh browser and a saved copy stays private', async ({
+  page: p,
+  browser,
+}) => {
+  await mock(p)
+  await p.goto('/')
+  await button(p, 'Community').click()
+  await button(p, 'Photorealistic image').click()
+  await button(p, 'Copy public link').click()
+  await expect(p.getByText('Link copied')).toBeVisible()
+  const link = await p.evaluate(() => navigator.clipboard.readText())
+  expect(link).toBe('http://127.0.0.1:4191/?prompt=curated.photo')
+  const recipient = await browser.newPage()
+  await mock(recipient)
+  await recipient.goto(link)
+  await expect(recipient.getByRole('dialog')).toContainText('Photorealistic image')
+  await button(recipient, 'Save to library').click()
+  await expect(recipient).toHaveURL('http://127.0.0.1:4191/')
+  await recipient.getByRole('button', { name: /All prompts/ }).click()
+  await button(recipient, 'Photorealistic image').click()
+  await expect(recipient.getByRole('dialog')).toBeVisible()
+  await expect(button(recipient, 'Copy public link')).toHaveCount(0)
+  await recipient.close()
+})
+test('direct links request only published records, support retry and handle missing prompts', async ({
+  page: p,
+}) => {
+  await mock(p)
+  let available = false
+  let published = true
+  await p.route('https://*.supabase.co/rest/v1/community_prompts?**', (r) => {
+    const q = new URL(r.request().url()).searchParams
+    if (!q.has('id')) return r.fulfill({ json: [] })
+    expect(q.get('id')).toBe('eq.' + id)
+    expect(q.get('status')).toBe('eq.published')
+    if (!available) return r.fulfill({ status: 400, json: { message: 'offline' } })
+    return r.fulfill({ json: published ? [{ ...entry, id, status: 'published' }] : [] })
+  })
+  await p.goto('/?prompt=member.' + id)
+  await expect(p.getByRole('dialog')).toContainText('Could not reach')
+  available = true
+  await button(p, 'Try again').click()
+  await expect(p.getByRole('dialog')).toContainText('Curated test')
+  await button(p, 'Close dialog').click()
+  published = false
+  await p.goto('/?prompt=member.' + id)
+  await expect(p.getByRole('dialog')).toContainText('no longer public')
+  await p.goto('/?prompt=member.unknown')
+  await expect(p.getByRole('dialog')).toContainText('no longer public')
+  await button(p, 'Browse Community').click()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
 })

@@ -33,6 +33,7 @@ import type { Draft, Mode } from './Editor'
 import '@fontsource-variable/geist'
 import './styles.css'
 const Editor = lazy(() => import('./Editor'))
+const SharedPrompt = lazy(() => import('./SharedPrompt'))
 const Community = lazy(() => import('./Community'))
 
 function pref(key: string, value?: string) {
@@ -63,6 +64,7 @@ type Panel =
   | 'remove'
   | 'clear'
   | 'delete'
+  | 'shared'
   | 'details'
   | 'edit'
 function Root() {
@@ -113,8 +115,9 @@ function Root() {
 
 function App({ account, connect }: { account: Account | null; connect: () => void }) {
   const { initial, data, commit, loading, error, saving, reload } = useLibrary(account?.id)
-  const [feed, setFeed] = useState<Feed>('Curated')
-  const [view, setView] = useState<View>('All prompts')
+  const [link] = useState(() => new URLSearchParams(location.search).get('prompt'))
+  const [feed, setFeed] = useState<Feed>(link?.startsWith('member.') ? 'Community uploads' : 'Curated')
+  const [view, setView] = useState<View>(link !== null ? 'Community' : 'All prompts')
   const [category, setCategory] = useState('')
   const [query, search] = useState('')
   const [type, filter] = useState('')
@@ -123,7 +126,7 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
   const [theme, setTheme] = useState(() => (pref('theme') === 'light' ? 'light' : 'dark'))
   const [drawer, setDrawer] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
-  const [panel, setPanel] = useState<Panel>()
+  const [panel, setPanel] = useState<Panel | undefined>(link !== null ? 'shared' : undefined)
   const [draft, setDraft] = useState<Draft>()
   const [selected, select] = useState<Prompt | PublicPrompt>()
   const [notice, setNotice] = useState('')
@@ -177,6 +180,11 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
     if (next === 'account') connect()
   }
   const close = () => {
+    if (panel === 'shared') {
+      const current = new URL(location.href)
+      current.searchParams.delete('prompt')
+      history.replaceState(history.state, '', current)
+    }
     show()
     setDraft(undefined)
     select(undefined)
@@ -586,6 +594,17 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
             close={close}
             save={save}
           />
+        </Suspense>
+      )}
+      {panel === 'shared' && link !== null && (
+        <Suspense
+          fallback={
+            <p role="status" className="toast">
+              Opening shared prompt…
+            </p>
+          }
+        >
+          <SharedPrompt value={link} close={close} save={savePublic} blocked={blocked} />
         </Suspense>
       )}
       {panel === 'details' && selected && (
