@@ -4,7 +4,7 @@ The web app builds to static assets for Vercel. Supabase hosts authentication, d
 
 ## 1. Choose the backend
 
-The original project URL and its browser publishable key remain in `src/config.ts` for compatibility. Check that the project is active and that the account and archive migrations are installed before releasing.
+The original project URL is in `src/origin.ts` and the browser publishable key is in `src/config.ts`. Check that the project is active and that the account and archive migrations are installed before releasing.
 
 For another project, set both values in Vercel's environment settings and redeploy. Set them in `.env.local` for local testing. Use separate, non-production Supabase projects for development and previews if you want to isolate writes. Without overrides, any connected build uses the original project.
 
@@ -27,10 +27,11 @@ Check your project reference and database backups before applying SQL. Test firs
 2. [Community tables and policies](supabase/migrations/20261020_prompt_arch_community_security.sql)
 3. [Archive access, moderation and private previews](supabase/migrations/20261226162528_archive_access_and_review.sql)
 4. [Account libraries and private media](supabase/migrations/20261227054223_personal_prompt_libraries.sql)
+5. [Client permissions for accounts and moderation](supabase/migrations/20261227060318_restrict_prompt_arch_client_permissions.sql)
 
 The first two historical files share a date prefix. Use their individual SQL files in the order above if the project lacks a Supabase CLI migration baseline. Do not rerun the older community policies over the latest update.
 
-The archive upgrade disables new writes to the legacy suggestions table and old public upload bucket. It keeps existing public media URLs. Coordinate it with the client rollout since older clients cannot upload to the new bucket. The PostgreSQL tests run the fresh schema, the historical updates, then both upgrades in sequence.
+The archive upgrade disables new writes to the legacy suggestions table and old public upload bucket. It keeps existing public media URLs. Coordinate it with the client rollout since older clients cannot upload to the new bucket. The PostgreSQL tests run the fresh schema, the historical updates, then the remaining upgrades in sequence.
 
 ### Authentication and roles
 
@@ -45,7 +46,11 @@ select id, 'admin' from auth.users where id = '<verified-user-uuid>'::uuid
 on conflict (id) do update set role = excluded.role;
 ```
 
-Sign out and back in to reload the role. Revoke the role by setting it back to `user` in a privileged session. Access is checked in PostgreSQL, independent of what controls appear in the client. Leave the `private` schema outside the exposed API schemas.
+Refresh the page or sign out and back in to reload the role. The account dialog shows **Administrator**. To review earlier submissions, open **Community → Review queue**. Assigning a role leaves pending submissions unchanged. Only the owner ID and role of the signed-in account are readable through the profile API. Moderation updates are limited to status, timestamps and legacy reviewer fields. Direct curated submissions use the signed-in administrator's ID.
+
+Use two-step verification on the administrator's Google account and the deployment provider accounts. The email registration form requires 15 characters. Match the minimum in Supabase Auth to enforce it for every client. Configure [leaked password protection](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection) where supported by your plan. Existing password sign-ins are unaffected by the form minimum.
+
+Revoke the role by setting it back to `user` in a privileged session. Access is checked in PostgreSQL, independent of what controls appear in the client. Leave the `private` schema outside the exposed API schemas.
 
 ### Personal libraries
 
@@ -71,7 +76,7 @@ Private attachments use the `personal-previews` bucket under the account's UUID.
 | Build Command | `npm run build` |
 | Output Directory | `dist` |
 
-Run `npm run check` before releasing. Import the repository with these settings, or use an authorized Vercel CLI session from the app directory. Verify the project and team before creating a preview. The checked-in `vercel.json` sets the build options and security headers. Hashed assets are immutable for a year. Cover files have a one-day cache lifetime.
+Run `npm run check` before releasing. Import the repository with these settings, or use an authorized Vercel CLI session from the app directory. Verify the project and team before creating a preview. The checked-in `vercel.json` sets the build options and security headers. Production builds add a document policy that limits external API requests to the configured Supabase project and media to its Storage endpoint. It applies alongside the Vercel response policy. Keep both when changing hosting providers. Supabase client requests use the browser's no-store cache mode. Hashed assets are immutable for a year. Cover files have a one-day cache lifetime.
 
 The application runs at the origin root. Keep the same production origin to retain access to existing browser storage. Moving between hosts requires transferring guest data. Account data follows the Supabase project and user ID, including across deployments that share that project.
 

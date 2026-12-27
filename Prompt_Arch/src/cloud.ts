@@ -11,6 +11,8 @@ const db = configured
         fetch: (input, init) =>
           fetch(input, {
             ...init,
+            cache: 'no-store',
+            referrerPolicy: 'no-referrer',
             signal: AbortSignal.any([AbortSignal.timeout(20000), ...(init?.signal ? [init.signal] : [])]),
           }),
       },

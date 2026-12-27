@@ -84,7 +84,7 @@ The PostgreSQL suite uses PGlite with stand-ins for Supabase's Auth and Storage 
 | `src/Editor.tsx`, `src/ui.tsx`, `src/dialogs.tsx` | Editing, variable filling, copy controls, backups and accounts |
 | `src/useLibrary.ts`, `src/model.ts`, `src/media.ts` | Account and guest storage, conflict handling, validation, search, backups and previews |
 | `src/starters.ts`, `src/templates.ts`, `public/covers/` | Original example prompts, templates and WebP covers |
-| `src/Community.tsx`, `src/cloud.ts`, `src/config.ts` | On-demand community UI, Supabase client, auth, uploads and moderation |
+| `src/Community.tsx`, `src/cloud.ts`, `src/config.ts`, `src/origin.ts` | On-demand community UI, Supabase client, auth, uploads and moderation |
 | `src/styles.css` | Theme tokens, responsive layouts, reduced-motion and focus styles |
 | `supabase/` | Fresh schema and incremental SQL upgrades |
 | `vite.config.ts`, `vercel.json` | Build validation, production headers and asset caching |

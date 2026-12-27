@@ -182,6 +182,13 @@ test('production CSP, no external library requests and accessible controls', asy
   p.on('pageerror', (e) => errors.push(e.message))
   const response = await p.goto('/')
   expect(response!.headers()['content-security-policy']).toContain("script-src 'self'")
+  const headers = response!.headers()
+  expect(headers['cross-origin-opener-policy']).toBe('same-origin')
+  expect(headers['cross-origin-resource-policy']).toBe('same-origin')
+  expect(headers['content-security-policy']).toContain("form-action 'none'")
+  const policy = await p.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
+  expect(policy).toMatch(/^connect-src 'self' https:\/\/[a-z0-9-]+\.supabase\.co;/)
+  expect(policy).not.toContain('*')
   await p.waitForSelector('article')
   for (const next of ['Use light theme', 'New prompt', null]) {
     const results = await new AxeBuilder({ page: p })

@@ -310,3 +310,21 @@ test('a new archive includes a public collection, with guest edits kept out of C
   await expect(p.getByRole('article')).toHaveCount(1)
   await expect(button(p, 'Mediterranean Minimalism')).toBeVisible()
 })
+
+test('new email accounts get a passphrase minimum while existing sign-ins still work', async ({
+  page: p,
+}) => {
+  await mock(p)
+  await p.goto('/')
+  await button(p, 'Guest user Sign in').click()
+  await button(p, 'New here? Create account').click()
+  const password = p.getByLabel('Password', { exact: true })
+  await expect(password).toHaveAttribute('minlength', '15')
+  await p.getByLabel('Email address').fill(user.email)
+  await password.fill('test-fixture')
+  await button(p, 'Create account').click()
+  await expect(password).toBeFocused()
+  await button(p, 'Already a member? Sign in').click()
+  await button(p, 'Sign in with email').click()
+  await expect(button(p, user.email + ' My account')).toBeVisible()
+})

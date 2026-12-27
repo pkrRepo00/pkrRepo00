@@ -33,12 +33,17 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       'supabase/migrations/20261227054223_personal_prompt_libraries.sql',
       'utf8',
     )
-    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal))
+    const permissions = await readFile(
+      'supabase/migrations/20261227060318_restrict_prompt_arch_client_permissions.sql',
+      'utf8',
+    )
+    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal + permissions))
     await db.exec(sql)
     await db.exec(await readFile('supabase/migrations/20261020_prompt_arch_community_security.sql', 'utf8'))
     await db.exec(await readFile('supabase/migrations/20261020_visual_prompt_metadata.sql', 'utf8'))
     await db.exec(update)
     await db.exec(personal)
+    await db.exec(permissions)
     await db.exec(`
       insert into auth.users (id,email) values ('${owner}','user@example.org'),('${admin}','admin@example.org'),('${other}','other@example.org');
       update public.profiles set role='admin' where id='${admin}';
@@ -92,7 +97,7 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       values ('Wrong folder','body','${owner}','private:${other}/one.webp','image/webp')`),
       /row-level security/,
     )
-    assert.equal((await rows('select * from public.profiles')).length, 1)
+    assert.deepEqual(await rows('select id, role from public.profiles'), [{ id: owner, role: 'user' }])
     await assert.rejects(rows("update public.profiles set role='admin'"), /permission denied/)
     await assert.rejects(
       rows("insert into public.prompts(title,content) values ('A','B')"),
@@ -110,6 +115,30 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     assert.deepEqual(await rows('select * from storage.objects'), [])
     assert.deepEqual(await rows('select title from public.community_prompts'), [])
     await login(admin)
+    assert.deepEqual(await rows('select id, role from public.profiles'), [{ id: admin, role: 'admin' }])
+    assert.deepEqual(
+      await rows(`select
+      has_column_privilege('public.profiles','role','UPDATE') as assign_role,
+      has_column_privilege('public.profiles','display_name','SELECT') as read_names,
+      has_column_privilege('public.community_prompts','content','UPDATE') as edit_body,
+      has_column_privilege('public.community_prompts','created_by','UPDATE') as edit_author,
+      has_column_privilege('public.prompts','created_by','UPDATE') as edit_publisher,
+      has_column_privilege('public.prompt_suggestions','media_url','UPDATE') as edit_preview`),
+      [
+        {
+          assign_role: false,
+          read_names: false,
+          edit_body: false,
+          edit_author: false,
+          edit_publisher: false,
+          edit_preview: false,
+        },
+      ],
+    )
+    await rows(
+      `insert into public.prompts(title,content,status,created_by) values ('Direct','post','published','${admin}')`,
+    )
+    await rows("update public.prompts set status='archived', updated_at=now() where title='Direct'")
     assert.equal((await rows('select * from storage.objects')).length, 1)
     assert.deepEqual(await rows('select status,created_by from public.community_prompts'), [
       { status: 'pending', created_by: owner },

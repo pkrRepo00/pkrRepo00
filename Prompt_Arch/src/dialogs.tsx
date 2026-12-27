@@ -433,8 +433,8 @@ export function AccountDialog({
                   name="password"
                   required
                   autoComplete={signup ? 'new-password' : 'current-password'}
-                  minLength={6}
-                  placeholder={signup ? 'At least 6 characters' : ''}
+                  minLength={signup ? 15 : 1}
+                  placeholder={signup ? 'At least 15 characters' : ''}
                 />
               </label>
               <button disabled={busy} className="primary full">

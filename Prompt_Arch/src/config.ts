@@ -1,5 +1,5 @@
 // Public browser configuration only. Never put a Supabase service_role key here.
-export const SUPABASE_URL = 'https://kepjsrbcejwixrvprcpi.supabase.co'
+import { SUPABASE_URL } from './origin'
 export const SUPABASE_ANON_KEY = 'sb_publishable_DzmB9G0SAS8EC8b_nHyR1g_LNZEKxvj'
 
 const customUrl = import.meta.env.VITE_SUPABASE_URL
