@@ -23,6 +23,7 @@ import {
   type PublicPrompt,
   type Sort,
   type View,
+  type Feed,
 } from './model'
 import { useLibrary } from './useLibrary'
 import { mediaKey, getBlob, removeBlob, storeBlob } from './media'
@@ -112,6 +113,7 @@ function Root() {
 
 function App({ account, connect }: { account: Account | null; connect: () => void }) {
   const { initial, data, commit, loading, error, saving, reload } = useLibrary(account?.id)
+  const [feed, setFeed] = useState<Feed>('Curated')
   const [view, setView] = useState<View>('All prompts')
   const [category, setCategory] = useState('')
   const [query, search] = useState('')
@@ -186,7 +188,10 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
     filter('')
     setDrawer(false)
     order(next === 'Recent' || next === 'Community' ? 'Newest first' : 'Last edited')
-    if (next === 'Community') connect()
+    if (next === 'Community') {
+      setFeed('Curated')
+      connect()
+    }
     window.scrollTo(0, 0)
   }
   function done(s: string) {
@@ -267,6 +272,8 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
       const { contribute } = await import('./cloud')
       await contribute(p, file, account)
       setRefresh((r) => r + 1)
+      navigate('Community')
+      if (!account.admin) setFeed('My submissions')
       done(account.admin ? 'Prompt published' : 'Sent for review')
       return
     }
@@ -401,6 +408,8 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
               <Community
                 key={account?.admin ? 'admin' : 'public'}
                 {...shared}
+                feed={feed}
+                setFeed={setFeed}
                 account={account}
                 open={open}
                 save={savePublic}

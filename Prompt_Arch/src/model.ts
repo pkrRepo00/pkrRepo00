@@ -45,8 +45,10 @@ export type Prompt = Record<Setting, string> & {
 export type Library = { categories: string[]; prompts: Prompt[] }
 export type PublicPrompt = Prompt & {
   mediaUrl: string
+  status?: 'pending' | 'published' | 'hidden'
   source: 'prompts' | 'community_prompts' | 'prompt_suggestions'
 }
+export type Feed = 'Curated' | 'Community uploads' | 'My submissions' | 'Review queue' | 'Legacy queue'
 export type View = 'All prompts' | 'Favorites' | 'Recent' | 'Community' | 'Collection'
 export const sorts = ['Last edited', 'Newest first', 'Oldest first', 'Title A–Z'] as const
 export type Sort = (typeof sorts)[number]

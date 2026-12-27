@@ -37,13 +37,16 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       'supabase/migrations/20261227060318_restrict_prompt_arch_client_permissions.sql',
       'utf8',
     )
-    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal + permissions))
+    const own = await readFile('supabase/migrations/20261227062104_own_community_submissions.sql', 'utf8')
+    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal + permissions + own))
     await db.exec(sql)
-    await db.exec(await readFile('supabase/migrations/20261020_prompt_arch_community_security.sql', 'utf8'))
+    await db.exec('drop policy community_read_own_submissions on public.community_prompts')
     await db.exec(await readFile('supabase/migrations/20261020_visual_prompt_metadata.sql', 'utf8'))
+    await db.exec(await readFile('supabase/migrations/20261020_prompt_arch_community_security.sql', 'utf8'))
     await db.exec(update)
     await db.exec(personal)
     await db.exec(permissions)
+    await db.exec(own)
     await db.exec(`
       insert into auth.users (id,email) values ('${owner}','user@example.org'),('${admin}','admin@example.org'),('${other}','other@example.org');
       update public.profiles set role='admin' where id='${admin}';
@@ -109,7 +112,11 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       `insert into public.community_prompts(title,content,status,created_by,media_url,media_type) values ('New','post','published','${other}','private:${owner}/one.webp','image/webp')`,
     )
     assert.deepEqual(await rows("update public.community_prompts set status='published' returning title"), [])
+    assert.deepEqual(await rows('select title, status from public.community_prompts'), [
+      { title: 'New', status: 'pending' },
+    ])
     await login(other)
+    assert.deepEqual(await rows('select title from public.community_prompts'), [])
     assert.deepEqual(await rows('select * from storage.objects'), [])
     await login()
     assert.deepEqual(await rows('select * from storage.objects'), [])
@@ -144,6 +151,19 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       { status: 'pending', created_by: owner },
     ])
     await rows("update public.community_prompts set status='published' where status='pending'")
+    await login(owner)
+    await rows(
+      `insert into public.community_prompts(title,content,status,created_by) values ('Second','draft','pending','${owner}')`,
+    )
+    await login(admin)
+    await rows("update public.community_prompts set status='hidden' where title='Second'")
+    await login(owner)
+    assert.deepEqual(await rows("select status from public.community_prompts where title='Second'"), [
+      { status: 'hidden' },
+    ])
+    await login(other)
+    assert.deepEqual(await rows("select status from public.community_prompts where title='Second'"), [])
+    await login(admin)
     await rows(review)
     await assert.rejects(rows(review), /already reviewed/)
     await login()

@@ -28,6 +28,7 @@ Check your project reference and database backups before applying SQL. Test firs
 3. [Archive access, moderation and private previews](supabase/migrations/20261226162528_archive_access_and_review.sql)
 4. [Account libraries and private media](supabase/migrations/20261227054223_personal_prompt_libraries.sql)
 5. [Client permissions for accounts and moderation](supabase/migrations/20261227060318_restrict_prompt_arch_client_permissions.sql)
+6. [Author submission history](supabase/migrations/20261227062104_own_community_submissions.sql)
 
 The first two historical files share a date prefix. Use their individual SQL files in the order above if the project lacks a Supabase CLI migration baseline. Do not rerun the older community policies over the latest update.
 

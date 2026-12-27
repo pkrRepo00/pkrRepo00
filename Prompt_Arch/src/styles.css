@@ -1825,3 +1825,27 @@ dt {
     display: none;
   }
 }
+
+.submission-info {
+  margin-top: 16px;
+  color: var(--muted);
+}
+.submission-status {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.submission-status[data-state='published'] {
+  color: var(--accent);
+}
+.submission-status time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}

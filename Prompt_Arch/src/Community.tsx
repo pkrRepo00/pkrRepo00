@@ -1,17 +1,39 @@
 import { useEffect, useState, type ComponentProps } from 'react'
-import { BookmarkPlus, RefreshCw, View } from 'lucide-react'
+import { BookmarkPlus, RefreshCw, View, Clock3, Globe2, EyeOff } from 'lucide-react'
 import { Library } from './Library'
 import { browse, moderate, type Account } from './cloud'
-import { type PublicPrompt } from './model'
+import { type Feed, type PublicPrompt } from './model'
 import { builtIn } from './templates'
 import { Confirm } from './dialogs'
 
-const feeds = ['Curated', 'Community uploads', 'Review queue', 'Legacy queue']
-const tables = ['prompts', 'community_prompts', 'community_prompts', 'prompt_suggestions'] as const
+const feeds: Feed[] = ['Curated', 'Community uploads', 'My submissions', 'Review queue', 'Legacy queue']
+function SubmissionStatus({ p }: { p: PublicPrompt }) {
+  const [Icon, text] =
+    p.status === 'published'
+      ? ([Globe2, 'Published'] as const)
+      : p.status === 'hidden'
+        ? ([EyeOff, 'Not published'] as const)
+        : ([Clock3, 'In review'] as const)
+  return (
+    <div className="submission-status" data-state={p.status}>
+      <Icon size={15} />
+      {text}
+      <time dateTime={p.createdAt}>
+        {new Date(p.createdAt).toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })}
+      </time>
+    </div>
+  )
+}
 type Props = Pick<
   ComponentProps<typeof Library<PublicPrompt>>,
   'type' | 'filter' | 'list' | 'toggle' | 'sort' | 'order' | 'query' | 'search'
 > & {
+  feed: Feed
+  setFeed: (f: Feed) => void
   account: Account | null
   open: (p: PublicPrompt) => void
   save: (p: PublicPrompt) => void
@@ -19,8 +41,17 @@ type Props = Pick<
   refresh: number
   notice: (s: string) => void
 }
-export default function Community({ account, open, save, bulk, refresh, notice, ...filters }: Props) {
-  const [feed, setFeed] = useState(0)
+export default function Community({
+  feed,
+  setFeed,
+  account,
+  open,
+  save,
+  bulk,
+  refresh,
+  notice,
+  ...filters
+}: Props) {
   const [items, setItems] = useState<PublicPrompt[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -28,11 +59,15 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
   const [review, setReview] = useState<{ p: PublicPrompt; approve: boolean }>()
   const [reload, setReload] = useState(0)
   const [offset, setOffset] = useState(0)
-  const active = account?.admin ? feed : Math.min(feed, 1)
-  const pending = active >= 2
-  const fallback = !offset && !!error && active === 0
+  const allowed = feeds.slice(0, account?.admin ? 5 : account ? 3 : 2)
+  const active = allowed.includes(feed) ? feed : 'Curated'
+  const pending = active === 'Review queue' || active === 'Legacy queue'
+  const owner = active === 'My submissions' ? account?.id : undefined
+  const table =
+    active === 'Curated' ? 'prompts' : active === 'Legacy queue' ? 'prompt_suggestions' : 'community_prompts'
+  const fallback = !offset && !!error && active === 'Curated'
   const curated =
-    active === 0
+    active === 'Curated'
       ? builtIn.filter(
           (sample) => !items.some((p) => sample.title === p.title && sample.content === p.content),
         )
@@ -53,7 +88,7 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
       setItems([])
       setMore(false)
     }
-    browse(tables[active], pending, offset)
+    browse(table, pending, offset, owner)
       .then((rows) => {
         if (!live) return
         setItems((prev) =>
@@ -70,7 +105,7 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
     return () => {
       live = false
     }
-  }, [active, pending, offset, reload, refresh])
+  }, [table, owner, pending, offset, reload, refresh])
   return (
     <>
       <Library
@@ -85,12 +120,15 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
         before={
           <>
             <div className="feeds">
-              {feeds.slice(0, account?.admin ? 4 : 2).map((name, i) => (
+              {allowed.map((name) => (
                 <button
                   key={name}
-                  aria-pressed={active === i}
+                  aria-pressed={active === name}
                   onClick={() => {
-                    setFeed(i)
+                    if (active === name) return
+                    setItems([])
+                    setLoading(true)
+                    setFeed(name)
                     filters.search('')
                     filters.filter('')
                     setOffset(0)
@@ -105,6 +143,12 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
                 </button>
               )}
             </div>
+            {owner && (
+              <p className="submission-info">
+                Only published submissions appear in Community uploads.{' '}
+                {account?.admin ? 'Your direct posts appear in Curated.' : 'Refresh to check for a decision.'}
+              </p>
+            )}
             {fallback && (
               <div className="feed-note">
                 <p role="status">
@@ -139,9 +183,13 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
         }
         empty={
           <>
-            <h2>{pending ? 'Queue clear' : 'No published prompts yet'}</h2>
+            <h2>{owner ? 'No submissions yet' : pending ? 'Queue clear' : 'No published prompts yet'}</h2>
             <p>
-              {pending ? 'New suggestions will appear here.' : 'Submitted prompts appear after moderation.'}
+              {owner
+                ? 'Prompts sent for review will appear here.'
+                : pending
+                  ? 'New suggestions will appear here.'
+                  : 'Submitted prompts appear after moderation.'}
             </p>
           </>
         }
@@ -161,18 +209,20 @@ export default function Community({ account, open, save, bulk, refresh, notice, 
               )}
             </>
           ),
-          extra: pending
-            ? (p) => (
-                <div className="review">
-                  <button className="secondary" onClick={() => setReview({ p, approve: false })}>
-                    Reject
-                  </button>
-                  <button className="primary" onClick={() => setReview({ p, approve: true })}>
-                    Approve
-                  </button>
-                </div>
-              )
-            : undefined,
+          extra: owner
+            ? (p) => <SubmissionStatus p={p} />
+            : pending
+              ? (p) => (
+                  <div className="review">
+                    <button className="secondary" onClick={() => setReview({ p, approve: false })}>
+                      Reject
+                    </button>
+                    <button className="primary" onClick={() => setReview({ p, approve: true })}>
+                      Approve
+                    </button>
+                  </div>
+                )
+              : undefined,
         }}
       />
       {more && !error && (

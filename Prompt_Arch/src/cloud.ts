@@ -25,22 +25,25 @@ function client() {
 export type Account = { id: string; email: string; admin: boolean }
 export function subscribe(onChange: (a: Account | null) => void, warn: (message: string) => void) {
   let revision = 0
+  let identity: string | undefined
   const subscription = client().auth.onAuthStateChange((_event, session) => {
     const current = ++revision
     const user = session?.user
     if (!user) {
+      identity = undefined
       onChange(null)
       return
     }
     const account = { id: user.id, email: user.email || 'Signed in', admin: false }
-    onChange(account)
+    if (identity !== user.id) onChange(account)
+    identity = user.id
     // Keep database operations outside the Supabase auth callback.
     setTimeout(async () => {
       if (current !== revision) return
       const { data, error } = await client().from('profiles').select('role').eq('id', user.id).maybeSingle()
       if (current !== revision) return
       if (error) warn('Could not load your role. Sign in again to retry.')
-      if (data?.role === 'admin') onChange({ ...account, admin: true })
+      onChange({ ...account, admin: data?.role === 'admin' })
     }, 0)
   })
   return () => {
@@ -80,7 +83,7 @@ export async function authenticate(
   return !!data.session
 }
 const fields =
-  'id,title,content,category,prompt_type,tags,media_url,media_type,model_name,aspect_ratio,resolution,duration_seconds,fps,style,negative_prompt,seed,camera_movement,created_at'
+  'id,status,title,content,category,prompt_type,tags,media_url,media_type,model_name,aspect_ratio,resolution,duration_seconds,fps,style,negative_prompt,seed,camera_movement,created_at'
 function toPublic(row: Record<string, unknown>, source: PublicPrompt['source']): PublicPrompt {
   const raw = String(row.media_url || '')
   const prefix = url + '/storage/v1/object/public/prompt-media/'
@@ -91,13 +94,14 @@ function toPublic(row: Record<string, unknown>, source: PublicPrompt['source']):
   } catch {
     /* No valid preview for this prompt. */
   }
-  return { ...normalize(row), source, mediaUrl }
+  const status =
+    row.status === 'published' || row.status === 'pending' || row.status === 'hidden' ? row.status : undefined
+  return { ...normalize(row), source, mediaUrl, status }
 }
-export async function browse(source: PublicPrompt['source'], pending: boolean, start = 0) {
-  const { data, error } = await client()
-    .from(source)
-    .select(fields)
-    .eq('status', pending ? 'pending' : 'published')
+export async function browse(source: PublicPrompt['source'], pending: boolean, start = 0, owner?: string) {
+  const query = client().from(source).select(fields)
+  const scope = owner ? query.eq('created_by', owner) : query.eq('status', pending ? 'pending' : 'published')
+  const { data, error } = await scope
     .order('created_at', { ascending: pending })
     .order('id')
     .range(start, start + 49)

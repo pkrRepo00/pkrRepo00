@@ -328,3 +328,41 @@ test('new email accounts get a passphrase minimum while existing sign-ins still 
   await button(p, 'Sign in with email').click()
   await expect(button(p, user.email + ' My account')).toBeVisible()
 })
+
+test('submission history is scoped to the author and stays separate from published uploads', async ({
+  page: p,
+}) => {
+  await mock(p)
+  let status = 'pending'
+  await p.route('https://*.supabase.co/rest/v1/community_prompts?**', async (r) => {
+    if (r.request().method() !== 'GET') return r.fallback()
+    const q = new URL(r.request().url()).searchParams
+    if (q.has('created_by')) {
+      expect(q.get('created_by')).toBe('eq.' + id)
+      expect(q.has('status')).toBe(false)
+      return r.fulfill({ json: [{ ...entry, title: 'Member draft', status }] })
+    }
+    expect(q.get('status')).toBe('eq.published')
+    return r.fulfill({ json: [] })
+  })
+  await p.goto('/')
+  await button(p, 'Community').click()
+  await expect(button(p, 'My submissions')).toHaveCount(0)
+  await login(p)
+  await button(p, 'Community').click()
+  await button(p, 'Share prompt').click()
+  await p.getByLabel('Title', { exact: true }).fill('Member draft')
+  await p.getByPlaceholder('Write your prompt').fill('New text')
+  await button(p, 'Send for review').click()
+  await expect(button(p, 'My submissions')).toHaveAttribute('aria-pressed', 'true')
+  await expect(p.locator('article')).toContainText('In review')
+  await expect(button(p, 'Approve')).toHaveCount(0)
+  status = 'hidden'
+  await button(p, 'Refresh archive').click()
+  await expect(p.locator('article')).toContainText('Not published')
+  await button(p, 'Community uploads').click()
+  await expect(p.getByText('No published prompts yet')).toBeVisible()
+  status = 'published'
+  await button(p, 'My submissions').click()
+  await expect(p.locator('article')).toContainText('Published')
+})
