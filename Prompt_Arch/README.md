@@ -73,9 +73,12 @@ npm run check
 | Command | Coverage |
 | --- | --- |
 | `npm run lint` | Oxlint correctness checks and Prettier formatting |
+| `npm run typecheck` | Strict TypeScript validation, also included in the build |
 | `npm test` | Import, compatibility, copy formatting, search, failed writes and database policies using an in-memory PostgreSQL instance |
 | `npm run build` | TypeScript checking for the app, configuration and tests, then a Vite production build in `dist/` |
 | `npm run test:e2e` | Playwright tests against the current build, including mobile layouts, keyboard actions, browser storage, clipboard, accessibility, headers and simulated Supabase HTTP responses |
+
+Axe checks selected account, library, editor, mobile moderation and submission views against WCAG A and AA tags through 2.2. A passing run still requires manual keyboard, zoom and screen reader review.
 
 The PostgreSQL suite uses PGlite with stand-ins for Supabase's Auth and Storage schemas. Browser tests intercept cloud calls. They do not send email, upload to the production bucket or modify the hosted database. Complete the live checks in [DEPLOYMENT.md](DEPLOYMENT.md) for a release with community features.
 
@@ -88,6 +91,7 @@ The PostgreSQL suite uses PGlite with stand-ins for Supabase's Auth and Storage 
 | `src/useLibrary.ts`, `src/model.ts`, `src/media.ts` | Account and guest storage, conflict handling, validation, search, backups and previews |
 | `src/starters.ts`, `src/templates.ts`, `public/covers/` | Original example prompts, templates and WebP covers |
 | `src/Community.tsx`, `src/cloud.ts`, `src/config.ts`, `src/origin.ts` | On-demand community UI, Supabase client, auth, uploads and moderation |
+| `src/links.ts`, `src/SharedPrompt.tsx` | Public URLs, publication checks and retry UI |
 | `src/styles.css` | Theme tokens, responsive layouts, reduced-motion and focus styles |
 | `supabase/` | Fresh schema and incremental SQL upgrades |
 | `vite.config.ts`, `vercel.json` | Build validation, production headers and asset caching |

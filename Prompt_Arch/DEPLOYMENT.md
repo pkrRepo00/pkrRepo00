@@ -30,6 +30,8 @@ Check your project reference and database backups before applying SQL. Test firs
 5. [Client permissions for accounts and moderation](supabase/migrations/20261227060318_restrict_prompt_arch_client_permissions.sql)
 6. [Author submission history](supabase/migrations/20261227062104_own_community_submissions.sql)
 
+The author history migration is additive and applies once. The policy grants authors read access to their own Community submissions. It changes no statuses, moderation grants or private library permissions.
+
 The first two historical files share a date prefix. Use their individual SQL files in the order above if the project lacks a Supabase CLI migration baseline. Do not rerun the older community policies over the latest update.
 
 The archive upgrade disables new writes to the legacy suggestions table and old public upload bucket. It keeps existing public media URLs. Coordinate it with the client rollout since older clients cannot upload to the new bucket. The PostgreSQL tests run the fresh schema, the historical updates, then the remaining upgrades in sequence.
@@ -81,6 +83,12 @@ Run `npm run check` before releasing. Import the repository with these settings,
 
 The application runs at the origin root. Keep the same production origin to retain access to existing browser storage. Moving between hosts requires transferring guest data. Account data follows the Supabase project and user ID, including across deployments that share that project.
 
+### Release automation
+
+The repository workflow `.github/workflows/prompt-arch.yml` runs the same `npm run check` for changes to the app or the workflow. It uses Node 24, installs Chromium and requires read-only repository access. Run the checks once per workspace because Playwright uses a fixed port. Vercel builds independently. Use the workflow result as a required check before merging if your repository has branch protection.
+
+Use a separate Supabase project for Vercel Preview deployments. Configure both public settings together. Check Vercel and Supabase logs for failed releases, provider errors and transfer volume. Keep emails, prompt text, signed preview URLs and authentication values out of diagnostic reports. For actual performance trends, collect aggregate Web Vitals only after agreeing to an analytics and privacy policy.
+
 ## 4. Live release checks
 
 1. In a fresh browser, load the production candidate, check response headers, create a prompt and reload. Confirm that the guest library still opens when the backend is unavailable. Download and reimport a backup containing a preview.
@@ -88,7 +96,8 @@ The application runs at the origin root. Keep the same production origin to reta
 3. Test email and Google in staging. Verify the callback returns to the expected origin, then sign out. With a normal account, submit a harmless prompt and image. Verify that a separate guest browser cannot view the submission.
 4. With a moderator account, review the full text and preview. Approve the test entry and confirm guest visibility. Reject another test entry and verify that it stays hidden. Check provider logs for failed sign-ins, blocked reads and failed uploads.
 5. Sign in, save a public prompt privately and add an image to the copy. Confirm the copy appears on a second device using the same account. Check that signing out hides it. Verify that a different account sees only its own library and the public feed. Confirm that guest imports require review.
-6. Promote only after the checks pass. Monitor Vercel build status, Auth errors, database request volume and Storage usage. Run Supabase's database advisors on the actual hosted project.
+6. In staging, check **My submissions** with the author's account. Verify that approved records offer a public link, that a clean browser can open it, and that the private copy has no link. Open `/?prompt=curated.photo` to check the bundled example without publishing anything. For a frontend rollback, leave the additive policy in place. Earlier releases will ignore the link parameter.
+7. Promote only after the checks pass. Monitor Vercel build status, Auth errors, database request volume and Storage usage. Run Supabase's database advisors on the actual hosted project.
 
 ## Rollback
 

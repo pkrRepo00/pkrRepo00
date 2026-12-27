@@ -1,3 +1,4 @@
+import { checkAccessibility } from './accessibility'
 import { test, expect, type Page } from '@playwright/test'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const id = '00000000-0000-4000-abcd-000000000001'
@@ -478,4 +479,25 @@ test('direct links request only published records, support retry and handle miss
   await expect(p.getByRole('dialog')).toContainText('no longer public')
   await button(p, 'Browse Community').click()
   await expect(p.getByRole('dialog')).toHaveCount(0)
+})
+
+test('account and moderation views support keyboard access and mobile layout', async ({ page: p }) => {
+  await mock(p, true)
+  await p.goto('/')
+  await button(p, 'Guest user Sign in').focus()
+  await p.keyboard.press('Enter')
+  await expect(p.getByLabel('Email address')).toBeFocused()
+  await checkAccessibility(p)
+  await p.keyboard.press('Escape')
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  await login(p)
+  await button(p, 'Community').click()
+  await button(p, 'Review queue').click()
+  await expect(button(p, 'Approve')).toBeVisible()
+  await p.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => p.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await checkAccessibility(p)
+  await button(p, 'My submissions').click()
+  await expect(p.locator('.submission-status')).toBeVisible()
+  await checkAccessibility(p)
 })

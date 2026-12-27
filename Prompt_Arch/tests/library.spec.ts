@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { checkAccessibility } from './accessibility'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const card = (p: Page, i = 0) => p.getByRole('article').nth(i)
 const key = 'prompt-arch-library-v1'
@@ -191,10 +191,7 @@ test('production CSP, no external library requests and accessible controls', asy
   expect(policy).not.toContain('*')
   await p.waitForSelector('article')
   for (const next of ['Use light theme', 'New prompt', null]) {
-    const results = await new AxeBuilder({ page: p })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze()
-    expect(results.violations.map((v) => [v.id, v.nodes[0].failureSummary, v.nodes[0].target])).toEqual([])
+    await checkAccessibility(p)
     if (next) await button(p, next).click()
   }
   expect(remote).toEqual([])
