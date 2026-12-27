@@ -149,7 +149,7 @@ const importLimit = 48 * 1024 * 1024
 export async function backup(library: Library, includeFiles = false) {
   const prompts = []
   let bytes = 0
-  for (const { mediaId, mediaType, starter, ...p } of library.prompts) {
+  for (const { mediaId, mediaType: _mediaType, starter: _starter, ...p } of library.prompts) {
     const preview = includeFiles && mediaId ? await encodePreview(mediaId) : undefined
     bytes += preview?.length || 0
     if (bytes > importLimit)

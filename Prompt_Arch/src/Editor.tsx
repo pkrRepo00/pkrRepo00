@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Globe2, LockKeyhole, HardDrive, ImagePlus, Plus, Trash2 } from 'lucide-react'
 import { normalize, settings, tags, types, unique, type Prompt, type Setting } from './model'
 import { covers } from './starters'
@@ -56,9 +56,23 @@ export default function Editor({ personal, item, mode, categories, close, save }
   const cloud = mode === 'submit' || mode === 'publish'
   const video = p.promptType.includes('Video')
   const visual = video || p.promptType === 'Image'
-  const dirty = p !== item || rawTags !== item.tags.join(', ') || file || newCategory
+  const dirty = Boolean(
+    file ||
+    newCategory ||
+    rawTags !== item.tags.join(', ') ||
+    (Object.keys(item) as (keyof Prompt)[]).some((key) => p[key] !== item[key]),
+  )
+  useEffect(() => {
+    if (!dirty && !busy) return
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty, busy])
   function cancel() {
-    if (dirty && !discard) askDiscard(true)
+    if (dirty) askDiscard(true)
     else close()
   }
   function applyTemplate(key: string) {

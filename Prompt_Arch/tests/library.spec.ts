@@ -213,3 +213,22 @@ test('corrupt libraries are kept for recovery and never get replaced with exampl
   await expect(p.getByRole('dialog')).toContainText('preserved')
   expect(await p.evaluate((k) => localStorage.getItem(k), key)).toBe('invalid')
 })
+
+test('unsaved edits guard navigation and only an explicit discard clears a draft', async ({ page: p }) => {
+  const guarded = () =>
+    p.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+  await p.goto('/')
+  await button(p, 'New prompt').click()
+  const title = p.getByLabel('Title', { exact: true })
+  await expect(title).toBeVisible()
+  expect(await guarded()).toBe(false)
+  await title.fill('Keep this')
+  await expect.poll(guarded).toBe(true)
+  await p.keyboard.press('Escape')
+  await expect(button(p, 'Discard')).toBeVisible()
+  await p.keyboard.press('Escape')
+  await button(p, 'Close dialog').click()
+  await expect(title).toHaveValue('Keep this')
+  await button(p, 'Discard').click()
+  await expect.poll(guarded).toBe(false)
+})

@@ -27,7 +27,7 @@ Use the URL printed by Vite. Use localhost or HTTPS so that clipboard access and
 - Search matches all words across titles, content, tags, collections, types and settings. Select a tag to search for it. **Recent** shows the ten newest additions. **More** includes the less common prompt types and an untagged filter.
 - The star adds a favorite. The three-dot menu lets you edit, duplicate or delete. Select a collection to rename it or delete it. Deleting a collection moves its prompts to Uncategorized.
 - The Curated tab keeps the built-in prompts available if the archive is offline. Search and sort apply to these prompts and loaded pages of 50 archive entries.
-- Use **Settings** or the sun or moon button to change theme. Keyboard shortcuts include `Ctrl/⌘ K` for search, `N` for a new prompt, `Ctrl/⌘ Enter` to save and `Esc` to close. Edited drafts ask before being discarded.
+- Use **Settings** or the sun or moon button to change theme. Keyboard shortcuts include `Ctrl/⌘ K` for search, `N` for a new prompt, `Ctrl/⌘ Enter` to save and `Esc` to close. Only **Discard** clears a changed draft without saving. The app asks the browser to warn before leaving during edits or a save. Mobile browsers may skip this warning. Drafts are kept in memory.
 
 ## Data and portability
 
@@ -66,10 +66,11 @@ npx playwright install chromium
 npm run check
 ```
 
-`npm run check` runs all three steps below. Set `CHROMIUM_PATH` for a custom Chromium executable. The test server listens only on 127.0.0.1 port 4191.
+`npm run check` runs the checks below. Set `CHROMIUM_PATH` for a custom Chromium executable. The test server listens only on 127.0.0.1 port 4191.
 
 | Command | Coverage |
 | --- | --- |
+| `npm run lint` | Oxlint correctness checks and Prettier formatting |
 | `npm test` | Import, compatibility, copy formatting, search, failed writes and database policies using an in-memory PostgreSQL instance |
 | `npm run build` | TypeScript checking for the app, configuration and tests, then a Vite production build in `dist/` |
 | `npm run test:e2e` | Playwright tests against the current build, including mobile layouts, keyboard actions, browser storage, clipboard, accessibility, headers and simulated Supabase HTTP responses |
