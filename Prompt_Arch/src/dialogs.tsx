@@ -358,17 +358,29 @@ export function AccountDialog({
   account,
   done,
 }: Close & { account: Account | null; done: (message: string) => void }) {
-  const [mode, setMode] = useState<'login' | 'signup'>('login')
+  const [mode, setMode] = useState<'login' | 'signup' | 'recover'>('login')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
   const signup = mode === 'signup'
-  async function auth(action: 'login' | 'signup' | 'google' | 'logout', data?: FormData) {
+  const recover = mode === 'recover'
+  const [email, setEmail] = useState('')
+  function switchTo(next: typeof mode) {
+    setMode(next)
+    setError('')
+    setSent(false)
+  }
+  async function auth(action: 'login' | 'signup' | 'google' | 'logout' | 'recover', data?: FormData) {
     setBusy(true)
     setError('')
     setSent(false)
     try {
-      const { authenticate } = await import('./cloud')
+      const { authenticate, requestRecovery } = await import('./cloud')
+      if (action === 'recover') {
+        await requestRecovery(email.trim())
+        setSent(true)
+        return
+      }
       const signedIn = await authenticate(
         action,
         String(data?.get('email') || '').trim(),
@@ -388,7 +400,11 @@ export function AccountDialog({
     }
   }
   return (
-    <Modal title={account ? 'My account' : signup ? 'Create account' : 'Sign in'} close={close} locked={busy}>
+    <Modal
+      title={account ? 'My account' : recover ? 'Reset password' : signup ? 'Create account' : 'Sign in'}
+      close={close}
+      locked={busy}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -412,6 +428,39 @@ export function AccountDialog({
                 Sign out
               </button>
             </>
+          ) : recover ? (
+            <>
+              {sent ? (
+                <p role="status">
+                  If this email has an account, check your inbox for a reset link. Open it in this browser.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    Enter your email to get a password reset link. If you use Google, continue with Google
+                    instead.
+                  </p>
+                  <label>
+                    Email address
+                    <input
+                      autoFocus
+                      required
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="email"
+                      maxLength={254}
+                    />
+                  </label>
+                  <button className="primary full" disabled={busy}>
+                    {busy ? 'Sending…' : 'Send reset link'}
+                  </button>
+                </>
+              )}
+              <button type="button" className="link" disabled={busy} onClick={() => switchTo('login')}>
+                Back to sign in
+              </button>
+            </>
           ) : (
             <>
               <p>
@@ -424,7 +473,16 @@ export function AccountDialog({
               <div className="or">or</div>
               <label>
                 Email address
-                <input type="email" name="email" required data-focus autoComplete="email" maxLength={254} />
+                <input
+                  type="email"
+                  name="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  data-focus
+                  autoComplete="email"
+                  maxLength={254}
+                />
               </label>
               <label>
                 Password
@@ -437,6 +495,11 @@ export function AccountDialog({
                   placeholder={signup ? 'At least 15 characters' : ''}
                 />
               </label>
+              {!signup && (
+                <button className="link" type="button" disabled={busy} onClick={() => switchTo('recover')}>
+                  Forgot password?
+                </button>
+              )}
               <button disabled={busy} className="primary full">
                 {busy ? 'Please wait…' : signup ? 'Create account' : 'Sign in with email'}
               </button>
@@ -444,18 +507,14 @@ export function AccountDialog({
                 type="button"
                 disabled={busy}
                 className="link"
-                onClick={() => {
-                  setMode(signup ? 'login' : 'signup')
-                  setError('')
-                  setSent(false)
-                }}
+                onClick={() => switchTo(signup ? 'login' : 'signup')}
               >
                 {signup ? 'Already a member? Sign in' : 'New here? Create account'}
               </button>
             </>
           )}
           {error && <p role="alert">{error}</p>}
-          {sent && (
+          {sent && !recover && (
             <p role="status">
               <Check />
               Check your email for a confirmation link. Open it in this browser.
@@ -463,6 +522,81 @@ export function AccountDialog({
           )}
         </div>
       </form>
+    </Modal>
+  )
+}
+
+export function ResetPassword({ email, done }: { email: string; done: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState(false)
+  async function cancel() {
+    if (saved) return done()
+    setBusy(true)
+    try {
+      const { authenticate } = await import('./cloud')
+      await authenticate('logout')
+    } catch {
+      setError('Could not sign out. Check your connection and try again.')
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={saved ? 'Password updated' : 'Choose a new password'} locked={busy} close={cancel}>
+      {saved ? (
+        <div className="scrollable">
+          <p role="status">Your new password has been saved for {email}.</p>
+          <button className="primary" onClick={done}>
+            Open my library
+          </button>
+        </div>
+      ) : (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            const data = new FormData(e.currentTarget)
+            const password = String(data.get('password') || '')
+            if (password !== data.get('repeat')) return setError('Passwords do not match.')
+            setBusy(true)
+            setError('')
+            try {
+              const { finishRecovery } = await import('./cloud')
+              await finishRecovery(password)
+              setSaved(true)
+            } catch (e) {
+              setError(e instanceof Error ? e.message : 'Password update failed.')
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          <div className="scrollable">
+            <p>Set a new password for {email}. Use at least 15 characters.</p>
+            <label>
+              New password
+              <input
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={15}
+                data-focus
+              />
+            </label>
+            <label>
+              Confirm password
+              <input name="repeat" type="password" autoComplete="new-password" required minLength={15} />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <button disabled={busy} className="primary full">
+              {busy ? 'Please wait…' : 'Update password'}
+            </button>
+            <button type="button" disabled={busy} className="link" onClick={cancel}>
+              Cancel and sign out
+            </button>
+          </div>
+        </form>
+      )}
     </Modal>
   )
 }

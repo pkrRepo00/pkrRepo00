@@ -12,7 +12,15 @@ import {
   X,
 } from 'lucide-react'
 import { Library, Sidebar, Topbar } from './Library'
-import { AccountDialog, CollectionForm, Confirm, Settings, Transfer, transferDownload } from './dialogs'
+import {
+  ResetPassword,
+  AccountDialog,
+  CollectionForm,
+  Confirm,
+  Settings,
+  Transfer,
+  transferDownload,
+} from './dialogs'
 import { Details, Popover } from './ui'
 import {
   withCategories,
@@ -70,14 +78,23 @@ type Panel =
 function Root() {
   const [account, setAccount] = useState<Account | null | undefined>(() => (hasSession() ? undefined : null))
   const [connect, setConnect] = useState(hasSession)
+  const [recovery, setRecovery] = useState<string>()
   const [authMessage, warn] = useState('')
+  useEffect(() => {
+    const current = new URL(location.href)
+    if (!current.searchParams.has('error') && !new URLSearchParams(current.hash.slice(1)).has('error')) return
+    warn('This sign-in or reset link is invalid or expired. Please try again.')
+    for (const key of ['error', 'error_code', 'error_description']) current.searchParams.delete(key)
+    current.hash = ''
+    history.replaceState(history.state, '', current)
+  }, [])
   useEffect(() => {
     if (!connect || !configured) return
     let live = true,
       stop: (() => void) | undefined
     import('./cloud')
       .then((api) => {
-        if (live) stop = api.subscribe(setAccount, warn)
+        if (live) stop = api.subscribe(setAccount, warn, setRecovery)
       })
       .catch(() => {
         warn('Sign-in service unavailable.')
@@ -95,6 +112,8 @@ function Root() {
     window.addEventListener('storage', sync)
     return () => window.removeEventListener('storage', sync)
   }, [])
+  if (account && recovery === account.id)
+    return <ResetPassword email={account.email} done={() => setRecovery(undefined)} />
   if (account === undefined && configured)
     return (
       <main className="empty" role="status">

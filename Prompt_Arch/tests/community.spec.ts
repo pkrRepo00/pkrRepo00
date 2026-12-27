@@ -501,3 +501,63 @@ test('account and moderation views support keyboard access and mobile layout', a
   await expect(p.locator('.submission-status')).toBeVisible()
   await checkAccessibility(p)
 })
+
+test('email recovery uses the provider callback and validates confirmation before updating', async ({
+  page: p,
+}) => {
+  await mock(p)
+  let callback = ''
+  let updates = 0
+  await p.route('https://*.supabase.co/auth/v1/recover**', (r) => {
+    const url = new URL(r.request().url())
+    callback = url.searchParams.get('redirect_to') || ''
+    expect(new URL(callback).origin).toBe('http://127.0.0.1:4191')
+    expect(r.request().postDataJSON()).toMatchObject({ email: user.email, code_challenge_method: 's256' })
+    return r.fulfill({ json: {} })
+  })
+  await p.route('https://*.supabase.co/auth/v1/user**', (r) => {
+    if (r.request().method() === 'PUT') updates++
+    return r.fulfill({ json: user })
+  })
+  await p.goto('/')
+  await button(p, 'Guest user Sign in').click()
+  await p.getByLabel('Email address').fill(user.email)
+  await button(p, 'Forgot password?').click()
+  await expect(p.getByLabel('Email address')).toHaveValue(user.email)
+  await button(p, 'Send reset link').click()
+  await expect(p.getByRole('dialog')).toContainText('If this email has an account')
+  const returnUrl = new URL(callback)
+  returnUrl.searchParams.set('code', 'recovery-fixture')
+  await p.goto(returnUrl.href)
+  const newPassword = p.getByLabel('New password', { exact: true })
+  await expect(newPassword).toBeVisible()
+  await expect(p).toHaveURL('http://127.0.0.1:4191/')
+  await newPassword.fill('a local test phrase')
+  const repeat = p.getByLabel('Confirm password')
+  await repeat.fill('a different test phrase')
+  await button(p, 'Update password').click()
+  await expect(p.getByRole('alert')).toContainText('do not match')
+  expect(updates).toBe(0)
+  await repeat.fill('a local test phrase')
+  await button(p, 'Update password').click()
+  await button(p, 'Open my library').click()
+  expect(updates).toBe(1)
+  await expect(button(p, 'Browse public prompts')).toBeVisible()
+})
+
+test('expired links and rate limits give safe recovery guidance', async ({ page: p }) => {
+  await mock(p)
+  await p.route('https://*.supabase.co/auth/v1/recover**', (r) =>
+    r.fulfill({ status: 429, json: { message: 'limited' } }),
+  )
+  await p.goto('/#error=access_denied&error_code=otp_expired')
+  await expect(p.getByText(/link is invalid or expired/)).toBeVisible()
+  await expect(p).toHaveURL('http://127.0.0.1:4191/')
+  await button(p, 'Guest user Sign in').click()
+  await button(p, 'Forgot password?').click()
+  await p.getByLabel('Email address').fill(user.email)
+  await button(p, 'Send reset link').click()
+  await expect(p.getByRole('alert')).toContainText('Too many requests')
+  await button(p, 'Back to sign in').click()
+  await expect(button(p, 'Sign in with email')).toBeVisible()
+})

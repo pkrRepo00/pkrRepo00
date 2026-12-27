@@ -55,6 +55,10 @@ Use two-step verification on the administrator's Google account and the deployme
 
 Revoke the role by setting it back to `user` in a privileged session. Access is checked in PostgreSQL, independent of what controls appear in the client. Leave the `private` schema outside the exposed API schemas.
 
+### Password recovery
+
+Supabase sends the recovery email. Keep the confirmation link in the Reset Password email template and use a permitted return origin (including its trailing slash). The app relies on the Supabase PKCE exchange and the PASSWORD_RECOVERY event. It never sends email from the browser directly. Use a staging inbox to check delivery, link expiry and cancellation. Configure SMTP and rate limits in Supabase before sending production volumes.
+
 ### Personal libraries
 
 Each account owns one row in `public.personal_libraries`, tied to the Auth user ID. PostgreSQL enforces owner-only access for authenticated users, including moderators. The app loads the entire JSON record on sign-in and refresh, and checks the revision UUID on each save. A second device must refresh after a conflicting change. Budget for the 8 MiB stored JSON limit and monitor transfer volume as libraries grow.

@@ -11,6 +11,10 @@ Prompt Arch pairs a private, account-based prompt library with a public, moderat
 - Find your review requests in **Community → My submissions**. **In review** means moderators can review the submission. **Published** means it appears in Community uploads. **Not published** means it is hidden from public browsing. Refresh to check for a decision. Direct administrator publications go to Curated.
 - As a guest, the library is stored in your current browser. To copy existing work into your account, sign in on the same browser and site, then choose **My library → Import prompts → Review browser prompts**. Review the titles and counts, then select **Import**. Untouched starter examples are skipped. The guest originals remain accessible to anyone using that browser profile, even after sign-out.
 
+## Reset an email password
+
+Choose **Sign in → Forgot password?**, enter the account email and select **Send reset link**. Open the newest email link in the same browser profile on the device where you requested it. Enter the new password twice, with at least 15 characters, then choose **Update password**. If the link expires, request another one. For Google sign-in, use **Continue with Google** and manage your password with Google.
+
 ## Run locally
 
 Use Node.js 24 LTS and npm. Run commands from this directory, `Prompt_Arch` in the parent repository.

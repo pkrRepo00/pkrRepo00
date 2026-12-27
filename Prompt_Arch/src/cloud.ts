@@ -23,12 +23,28 @@ function client() {
   return db
 }
 export type Account = { id: string; email: string; admin: boolean }
-export function subscribe(onChange: (a: Account | null) => void, warn: (message: string) => void) {
+export function subscribe(
+  onChange: (a: Account | null) => void,
+  warn: (message: string) => void,
+  recovery: (id: string | undefined) => void,
+) {
+  const fromLink = new URLSearchParams(location.search).has('code')
   let revision = 0
   let identity: string | undefined
-  const subscription = client().auth.onAuthStateChange((_event, session) => {
+  const subscription = client().auth.onAuthStateChange((event, session) => {
     const current = ++revision
     const user = session?.user
+    if (event === 'INITIAL_SESSION' && new URLSearchParams(location.search).has('code')) {
+      // A successful PKCE exchange removes the code before INITIAL_SESSION.
+      const currentUrl = new URL(location.href)
+      currentUrl.searchParams.delete('code')
+      history.replaceState(history.state, '', currentUrl)
+      warn(
+        'This sign-in or reset link could not be verified. Request a new link and open it in the same browser.',
+      )
+    }
+    if (user?.id !== identity) recovery(undefined)
+    if (fromLink && event === 'PASSWORD_RECOVERY' && user) recovery(user.id)
     if (!user) {
       identity = undefined
       onChange(null)
@@ -82,6 +98,23 @@ export async function authenticate(
   if (error) throw error
   return !!data.session
 }
+export async function requestRecovery(email: string) {
+  const { error } = await client().auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/' })
+  if (error?.status === 429) throw Error('Too many requests. Wait before requesting another email.')
+  if (error && error.code !== 'user_not_found')
+    throw Error('Unable to request a reset email. Please try again later.')
+}
+
+export async function finishRecovery(password: string) {
+  const { error } = await client().auth.updateUser({ password })
+  if (error)
+    throw Error(
+      error.code === 'same_password'
+        ? 'Please choose a different password.'
+        : 'Could not update your password. Check your connection or request another link.',
+    )
+}
+
 const fields =
   'id,status,title,content,category,prompt_type,tags,media_url,media_type,model_name,aspect_ratio,resolution,duration_seconds,fps,style,negative_prompt,seed,camera_movement,created_at'
 function toPublic(row: Record<string, unknown>, source: PublicPrompt['source']): PublicPrompt {
