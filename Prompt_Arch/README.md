@@ -27,7 +27,7 @@ Use the URL printed by Vite. Use localhost or HTTPS so that clipboard access and
 - Write reusable fields like `{{audience}}`. Open the prompt, fill in any fields, and copy the result. Missing values remain as placeholders. Values stay in the dialog. The card’s **Copy** action copies the original prompt and its generation settings. In the dialog you can exclude settings.
 - Search matches all words across titles, content, tags, collections, types and settings. Select a tag to search for it. **Recent** shows the ten newest additions. **More** includes the less common prompt types and an untagged filter.
 - The star adds a favorite. The three-dot menu lets you edit, duplicate or delete. Select a collection to rename it or delete it. Deleting a collection moves its prompts to Uncategorized.
-- The Curated tab keeps the built-in prompts available if the archive is offline. Search and sort apply to these prompts and loaded pages of 50 archive entries.
+- The Curated tab keeps the built-in prompts available if the archive is offline. Search and sort apply to these prompts and loaded pages of 50 archive entries. The app checks one additional row to decide whether to offer another page. Private preview downloads start near the viewport or when you open a prompt.
 - Use **Settings** or the sun or moon button to change theme. Keyboard shortcuts include `Ctrl/⌘ K` for search, `N` for a new prompt, `Ctrl/⌘ Enter` to save and `Esc` to close. Only **Discard** clears a changed draft without saving. The app asks the browser to warn before leaving during edits or a save. Mobile browsers may skip this warning. Drafts are kept in memory.
 
 ## Data and portability

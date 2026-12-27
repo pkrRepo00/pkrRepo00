@@ -366,3 +366,60 @@ test('submission history is scoped to the author and stays separate from publish
   await button(p, 'My submissions').click()
   await expect(p.locator('article')).toContainText('Published')
 })
+
+test('paging advances by source rows even when the second page overlaps in full', async ({ page: p }) => {
+  await mock(p)
+  const starts: number[] = []
+  await p.route('https://*.supabase.co/rest/v1/community_prompts?**', (r) => {
+    const q = new URL(r.request().url()).searchParams
+    const start = Number(q.get('offset'))
+    expect(q.get('limit')).toBe('51')
+    starts.push(start)
+    return r.fulfill({
+      json: Array.from({ length: start === 100 ? 50 : 51 }, (_, i) => ({
+        ...entry,
+        id: String((start === 100 ? 100 : 0) + i),
+      })),
+    })
+  })
+  await p.goto('/')
+  await button(p, 'Community').click()
+  await button(p, 'Community uploads').click()
+  const load = button(p, 'Load more from archive')
+  await expect(p.locator('.total')).toHaveText('50')
+  await load.click()
+  await expect(load).toBeEnabled()
+  await load.click()
+  await expect(p.locator('.total')).toHaveText('100')
+  await expect(load).toHaveCount(0)
+  expect(starts).toEqual([0, 50, 100])
+})
+test('offscreen account previews wait until the user scrolls near them', async ({ page: p }) => {
+  await p.setViewportSize({ width: 960, height: 680 })
+  await mock(p)
+  const prompts = Array.from({ length: 36 }, (_, i) => ({
+    title: 'Preview ' + i,
+    content: 'Body',
+    id: String(i),
+    mediaId: 'personal:' + id + '/00000000-0000-4000-abcd-' + String(i).padStart(12, '0'),
+    mediaType: 'image/webp',
+    createdAt: '2026-01-01T00:00:00Z',
+  }))
+  await p.route('https://*.supabase.co/rest/v1/personal_libraries?**', (r) =>
+    r.fulfill({ json: [{ revision: id, library: { prompts, categories: [] } }] }),
+  )
+  let reads = 0
+  await p.route('https://*.supabase.co/storage/v1/object/**', (r) => {
+    reads++
+    return r.fulfill({ path: 'public/covers/leaf.webp', contentType: 'image/webp' })
+  })
+  await p.goto('/')
+  await login(p)
+  const cards = p.getByRole('article')
+  await expect(cards).toHaveCount(36)
+  await expect(cards.first().locator('img')).toHaveAttribute('src', /^blob:/)
+  expect(reads).toBeLessThan(18)
+  await expect(cards.last().locator('img')).toHaveCount(0)
+  await cards.last().scrollIntoViewIfNeeded()
+  await expect(cards.last().locator('img')).toHaveAttribute('src', /^blob:/)
+})

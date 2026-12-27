@@ -98,15 +98,24 @@ function toPublic(row: Record<string, unknown>, source: PublicPrompt['source']):
     row.status === 'published' || row.status === 'pending' || row.status === 'hidden' ? row.status : undefined
   return { ...normalize(row), source, mediaUrl, status }
 }
-export async function browse(source: PublicPrompt['source'], pending: boolean, start = 0, owner?: string) {
+export const pageSize = 50
+export async function browse(
+  source: PublicPrompt['source'],
+  pending: boolean,
+  start: number,
+  owner: string | undefined,
+  signal: AbortSignal,
+) {
   const query = client().from(source).select(fields)
   const scope = owner ? query.eq('created_by', owner) : query.eq('status', pending ? 'pending' : 'published')
-  const { data, error } = await scope
+  const { data: page, error } = await scope
     .order('created_at', { ascending: pending })
     .order('id')
-    .range(start, start + 49)
-    .abortSignal(AbortSignal.timeout(9000))
+    .range(start, start + pageSize)
+    .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(9000)]))
   if (error) throw Error('Could not reach the community archive. Check your connection and try again.')
+  // PostgREST ranges are inclusive. Sign only the 50 entries the user can actually see.
+  const data = page.slice(0, pageSize)
   const prompts = data.map((item) => toPublic(item, source))
   const paths = data
     .map((row) => String(row.media_url || ''))
@@ -120,7 +129,7 @@ export async function browse(source: PublicPrompt['source'], pending: boolean, s
         prompts[i].mediaUrl = urls.get(String(row.media_url).slice(8)) || ''
     }
   }
-  return prompts
+  return { prompts, more: page.length > pageSize }
 }
 function payload(p: Prompt, userId: string) {
   if (p.content.length > 50000 || !p.content.trim())

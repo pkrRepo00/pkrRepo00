@@ -55,11 +55,11 @@ export async function removeBlob(id: string) {
   const { error } = await personalBucket().remove([path])
   if (error) throw Error('Could not remove the private preview.')
 }
-export async function getBlob(id: string): Promise<Blob | undefined> {
+export async function getBlob(id: string, signal?: AbortSignal): Promise<Blob | undefined> {
   const path = remotePath(id)
   if (!path) return (await transaction('readonly', (s) => s.get(id)))?.blob
   const { personalBucket } = await import('./cloud')
-  const { data, error } = await personalBucket().download(path)
+  const { data, error } = await personalBucket().download(path, {}, { signal })
   if (error) throw Error('Could not read this private preview.')
   return data
 }

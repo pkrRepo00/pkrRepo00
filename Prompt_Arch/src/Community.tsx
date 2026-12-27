@@ -1,7 +1,7 @@
-import { useEffect, useState, type ComponentProps } from 'react'
+import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { BookmarkPlus, RefreshCw, View, Clock3, Globe2, EyeOff } from 'lucide-react'
 import { Library } from './Library'
-import { browse, moderate, type Account } from './cloud'
+import { browse, pageSize, moderate, type Account } from './cloud'
 import { type Feed, type PublicPrompt } from './model'
 import { builtIn } from './templates'
 import { Confirm } from './dialogs'
@@ -66,13 +66,15 @@ export default function Community({
   const table =
     active === 'Curated' ? 'prompts' : active === 'Legacy queue' ? 'prompt_suggestions' : 'community_prompts'
   const fallback = !offset && !!error && active === 'Curated'
-  const curated =
-    active === 'Curated'
-      ? builtIn.filter(
-          (sample) => !items.some((p) => sample.title === p.title && sample.content === p.content),
-        )
-      : []
-  const visible = [...items, ...curated]
+  const visible = useMemo(() => {
+    const curated =
+      active === 'Curated'
+        ? builtIn.filter(
+            (sample) => !items.some((p) => sample.title === p.title && sample.content === p.content),
+          )
+        : []
+    return [...items, ...curated]
+  }, [active, items])
   function update() {
     setOffset(0)
     setReload((r) => r + 1)
@@ -81,29 +83,31 @@ export default function Community({
     setOffset(0)
   }, [refresh])
   useEffect(() => {
-    let live = true
+    const controller = new AbortController()
     setLoading(true)
     setError('')
     if (offset === 0) {
       setItems([])
       setMore(false)
     }
-    browse(table, pending, offset, owner)
-      .then((rows) => {
-        if (!live) return
-        setItems((prev) =>
-          offset ? [...prev, ...rows.filter((row) => !prev.some((p) => p.id === row.id))] : rows,
-        )
-        setMore(rows.length === 50)
+    browse(table, pending, offset, owner, controller.signal)
+      .then(({ prompts: rows, more }) => {
+        if (controller.signal.aborted) return
+        setItems((prev) => {
+          if (!offset) return rows
+          const ids = new Set(prev.map((p) => p.id))
+          return [...prev, ...rows.filter((row) => !ids.has(row.id))]
+        })
+        setMore(more)
       })
       .catch((err) => {
-        if (live) setError(err.message)
+        if (!controller.signal.aborted) setError(err.message)
       })
       .finally(() => {
-        if (live) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       })
     return () => {
-      live = false
+      controller.abort()
     }
   }, [table, owner, pending, offset, reload, refresh])
   return (
@@ -226,7 +230,7 @@ export default function Community({
         }}
       />
       {more && !error && (
-        <button className="secondary load" disabled={loading} onClick={() => setOffset(items.length)}>
+        <button className="secondary load" disabled={loading} onClick={() => setOffset(offset + pageSize)}>
           {loading ? 'Loading…' : 'Load more from archive'}
         </button>
       )}

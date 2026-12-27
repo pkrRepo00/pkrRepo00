@@ -145,13 +145,13 @@ export function Popover({
 function useBlob(mediaId: string, file?: File | null) {
   const [url, setUrl] = useState('')
   useEffect(() => {
-    let live = true,
-      src = ''
+    const controller = new AbortController()
+    let src = ''
     setUrl('')
     if (file || mediaId) {
-      void (file ? Promise.resolve(file) : getBlob(mediaId))
+      void (file ? Promise.resolve(file) : getBlob(mediaId, controller.signal))
         .then((blob) => {
-          if (live && blob) {
+          if (!controller.signal.aborted && blob) {
             src = URL.createObjectURL(blob)
             setUrl(src)
           }
@@ -159,22 +159,36 @@ function useBlob(mediaId: string, file?: File | null) {
         .catch(() => {})
     }
     return () => {
-      live = false
+      controller.abort()
       if (src) URL.revokeObjectURL(src)
     }
   }, [mediaId, file])
   return url
 }
 export function Cover({ p, detail = false, file }: { p: Prompt; detail?: boolean; file?: File | null }) {
-  const blob = useBlob(p.mediaId, file)
+  const placeholder = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(false)
+  const waiting = !!p.mediaId && !detail && !file && !near && typeof IntersectionObserver === 'function'
+  useEffect(() => {
+    if (!waiting || !placeholder.current) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setNear(true)
+      },
+      { rootMargin: '240px 0px' },
+    )
+    observer.observe(placeholder.current)
+    return () => observer.disconnect()
+  }, [waiting])
+  const blob = useBlob(waiting ? '' : p.mediaId, file)
   const src =
     blob ||
     ('mediaUrl' in p ? (p as PublicPrompt).mediaUrl : '') ||
     (p.cover ? '/covers/' + p.cover + '.webp' : '')
   const [failed, setFailed] = useState('')
-  if (!src || src === failed)
+  if (waiting || !src || src === failed)
     return (
-      <div className="no-cover">
+      <div ref={placeholder} className="no-cover">
         <TypeIcon type={p.promptType} />
         {detail && p.mediaId && <span>Preview unavailable</span>}
       </div>
