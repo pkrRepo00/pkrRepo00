@@ -35,6 +35,14 @@ Use the URL printed by Vite. Use localhost or HTTPS so that clipboard access and
 - The Curated tab keeps the built-in prompts available if the archive is offline. While viewing either public feed, type in Search to match all published pages and bundled examples. Choose **All public**, **Curated** or **Community uploads** to set the scope. Terms match across title, text, tags and settings. Public queries are sent to Supabase after a short pause. Search in personal libraries stays local. Review queues and submission history filter loaded pages only. The app checks one additional row to decide whether to offer another page. Private preview downloads start near the viewport or when you open a prompt.
 - Use **Settings** or the sun or moon button to change theme. Keyboard shortcuts include `Ctrl/⌘ K` for search, `N` for a new prompt, `Ctrl/⌘ Enter` to save and `Esc` to close. Only **Discard** clears a changed draft without saving. The app asks the browser to warn before leaving during edits or a save. Mobile browsers may skip this warning. Drafts are kept in memory.
 
+## Performance preferences
+
+**Settings → Performance** is off by default. Opting in on this browser loads the locally bundled Web Vitals library starting on the next page load. Turn it off at any time. Global Privacy Control or Do Not Track disables reporting. The preference applies to this browser profile on this site, including when signed out.
+
+Reports contain only a metric code and a rating. They exclude exact timings, prompt content, page URLs, account IDs, cookies and sign-in tokens. The Supabase API receives ordinary network metadata such as IP addresses. This app stores aggregate counts only. A measurement can be skipped when the browser does not support a metric or a request cannot be delivered.
+
+Administrators can open **Settings → Site performance** without opting in. It shows the share of good measurements and counts for the last 28 UTC calendar days, including today. LCP measures loading speed, INP measures responsiveness and CLS measures visual stability. Counts can differ because some pages have no interaction. The dashboard is a sample of measurements from participating browsers.
+
 ## Data and portability
 
 Account libraries use one versioned Supabase record per user, with an 8 MiB limit on the stored JSON. Preview files are stored separately in the private `personal-previews` bucket. Signing out closes the account workspace. A failed cloud request offers a retry and keeps guest data separate.
@@ -96,6 +104,7 @@ The PostgreSQL suite uses PGlite with stand-ins for Supabase's Auth and Storage 
 | `src/starters.ts`, `src/templates.ts`, `public/covers/` | Original example prompts, templates and WebP covers |
 | `src/Community.tsx`, `src/cloud.ts`, `src/config.ts`, `src/origin.ts` | On-demand community UI, Supabase client, auth, uploads and moderation |
 | `src/links.ts`, `src/SharedPrompt.tsx` | Public URLs, publication checks and retry UI |
+| `src/vitals.ts`, `src/Performance.tsx` | Opt-in measurement and administrator reporting |
 | `src/styles.css` | Theme tokens, responsive layouts, reduced-motion and focus styles |
 | `supabase/` | Fresh schema and incremental SQL upgrades |
 | `vite.config.ts`, `vercel.json` | Build validation, production headers and asset caching |

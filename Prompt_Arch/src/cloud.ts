@@ -314,3 +314,15 @@ export async function writePersonal(owner: string, expected: string | null, libr
 export function personalBucket() {
   return client().storage.from('personal-previews')
 }
+
+export type VitalCount = {
+  metric: 'LCP' | 'CLS' | 'INP'
+  good: number
+  needs_improvement: number
+  poor: number
+}
+export async function readVitals(): Promise<VitalCount[]> {
+  const { data, error } = await client().rpc('prompt_vital_report')
+  if (error) throw Error('Could not load site performance.')
+  return data
+}

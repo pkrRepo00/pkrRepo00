@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, Check, ChevronRight, LogOut, Trash2 } from 'lucide-react'
 import { backup, readLibrary, storageKey, mergeFiles, type Library, type Prompt } from './model'
 import type { Account } from './cloud'
 import { configured } from './config'
 import { mediaKey, removeBlob, storeBlob } from './media'
 import { Modal } from './ui'
+const Performance = lazy(() => import('./Performance'))
 type Close = { close: () => void }
 
 export function Confirm({
@@ -298,6 +299,7 @@ export function Transfer({
 }
 
 export function Settings({
+  admin,
   personal,
   close,
   theme,
@@ -305,6 +307,7 @@ export function Settings({
   exampleCount,
   remove,
 }: Close & {
+  admin: boolean
   personal: boolean
   theme: string
   toggle: () => void
@@ -335,6 +338,12 @@ export function Settings({
           </button>
         )}
         <hr />
+        {configured && (
+          <Suspense fallback={<p role="status">Loading preferences…</p>}>
+            <Performance admin={admin} />
+            <hr />
+          </Suspense>
+        )}
         <h3>Keyboard shortcuts</h3>
         <div className="pref">
           Search <kbd>Ctrl / ⌘ K</kbd>

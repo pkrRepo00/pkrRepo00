@@ -33,6 +33,7 @@ import {
   type View,
   type Feed,
 } from './model'
+import { beginMonitoring } from './vitals'
 import { useLibrary } from './useLibrary'
 import { mediaKey, getBlob, removeBlob, storeBlob } from './media'
 import { configured, url } from './config'
@@ -664,6 +665,7 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
       )}
       {panel === 'settings' && (
         <Settings
+          admin={!!account?.admin}
           close={close}
           theme={theme}
           toggle={toggleTheme}
@@ -747,4 +749,7 @@ if (location.hostname === 'prompt-arch.pages.dev') {
   target.host = 'prompt-arch-orpin.vercel.app'
   target.protocol = 'https:'
   location.replace(target.href)
-} else createRoot(document.getElementById('root')!).render(<Root />)
+} else {
+  beginMonitoring()
+  createRoot(document.getElementById('root')!).render(<Root />)
+}

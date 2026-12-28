@@ -1860,3 +1860,52 @@ dt {
   color: var(--muted);
   font-size: 13px;
 }
+
+.vital-toggle {
+  min-height: 38px;
+  color: var(--accent);
+}
+#vital-report {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 16px;
+  border-radius: 14px;
+  --fair: #edbc62;
+}
+:root[data-theme='light'] #vital-report {
+  --fair: #b97309;
+}
+#vital-report p {
+  font-size: 12px;
+  line-height: 1.55;
+}
+#vital-report p + p {
+  margin-top: 8px;
+}
+.vital {
+  margin: 18px 0;
+  font-size: 13px;
+}
+.vital > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+.vital small {
+  color: var(--muted);
+  margin-left: 4px;
+}
+.vital b {
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.vital svg {
+  display: block;
+  width: 100%;
+  height: 7px;
+  overflow: hidden;
+  margin: 8px 0;
+  border-radius: 8px;
+}

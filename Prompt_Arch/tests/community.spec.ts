@@ -609,3 +609,103 @@ test('Community search finds older public entries in both feeds, narrows results
   await button(p, 'Clear search').click()
   await expect(button(p, 'All public')).toHaveCount(0)
 })
+
+test('Core Web Vitals are opt-in and send only a rating without a session or page URL', async ({
+  page: p,
+}) => {
+  await mock(p)
+  const send = 'https://*.supabase.co/rest/v1/rpc/record_prompt_vital'
+  const packets: string[] = []
+  let loaded = 0
+  p.on('request', (req) => {
+    if (req.url().includes('/assets/web-vitals-')) loaded++
+  })
+  await p.route(send, async (r) => {
+    const req = r.request()
+    const headers = await req.allHeaders()
+    expect(headers['authorization']).toBeUndefined()
+    expect(headers.cookie).toBeUndefined()
+    expect(headers.referer).toBeUndefined()
+    expect(req.method()).toBe('POST')
+    const data = req.postDataJSON()
+    expect(Object.keys(data).sort()).toEqual(['grade', 'vital'])
+    expect(['good', 'needs-improvement', 'poor']).toContain(data.grade)
+    expect(['CLS', 'INP', 'LCP']).toContain(data.vital)
+    packets.push(data.vital)
+    return r.fulfill({ status: 204 })
+  })
+  const optIn = p.getByLabel('Share performance ratings from this browser')
+  await p.goto('/')
+  await login(p)
+  await button(p, 'Settings').click()
+  await expect(optIn).not.toBeChecked()
+  await expect(button(p, 'Site performance')).toHaveCount(0)
+  await optIn.check()
+  expect(loaded).toBe(0)
+  expect(packets).toHaveLength(0)
+  await p.reload()
+  await expect(button(p, 'Browse public prompts')).toBeVisible()
+  await expect.poll(() => loaded).toBe(1)
+  await p.evaluate(() => document.fonts.ready.then(() => true))
+  await button(p, 'Settings').click()
+  await expect.poll(() => packets).toContain('LCP')
+  await optIn.uncheck()
+  const before = packets.length
+  await p.reload()
+  await expect(button(p, 'Browse public prompts')).toBeVisible()
+  await button(p, 'Settings').click()
+  await expect(optIn).not.toBeChecked()
+  expect(loaded).toBe(1)
+  expect(packets).toHaveLength(before)
+})
+
+test('browser privacy signals override an existing performance preference', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    Object.defineProperty(navigator, 'globalPrivacyControl', { value: true })
+    localStorage.setItem('pa-vitals-opt-in-v1', 'yes')
+  })
+  await p.goto('/')
+  await button(p, 'Settings').click()
+  const choice = p.getByLabel('Share performance ratings from this browser')
+  await expect(choice).toBeDisabled()
+  await expect(choice).not.toBeChecked()
+  await expect(p.getByText('Your browser privacy settings have turned off reporting.')).toBeVisible()
+})
+
+test('only the admin settings show performance counts, including an empty state and retry', async ({
+  page: p,
+}) => {
+  await mock(p, true)
+  let state = 'empty'
+  await p.route('https://*.supabase.co/rest/v1/rpc/prompt_vital_report**', (r) => {
+    if (state === 'error') return r.fulfill({ status: 400, json: { message: 'Unavailable' } })
+    return r.fulfill({
+      json:
+        state === 'empty'
+          ? []
+          : [
+              { metric: 'LCP', good: 8, needs_improvement: 1, poor: 1 },
+              { metric: 'INP', good: 3, needs_improvement: 1, poor: 0 },
+            ],
+    })
+  })
+  await p.goto('/')
+  await login(p)
+  await button(p, 'Settings').click()
+  const toggle = button(p, 'Site performance')
+  await toggle.click()
+  await expect(p.getByText(/No measurements yet/)).toBeVisible()
+  await toggle.click()
+  state = 'error'
+  await toggle.click()
+  await expect(p.getByText(/Could not load measurements/)).toBeVisible()
+  state = 'loaded'
+  await button(p, 'Try again').click()
+  await expect(p.getByText('80% good')).toBeVisible()
+  await expect(p.getByText('75% good')).toBeVisible()
+  await expect(p.getByText('Good 8 · Needs work 1 · Poor 1')).toBeVisible()
+  await p.setViewportSize({ width: 390, height: 844 })
+  await expect(p.locator('#vital-report')).toBeVisible()
+  expect(await p.locator('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await checkAccessibility(p)
+})

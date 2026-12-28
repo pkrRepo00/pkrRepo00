@@ -30,6 +30,7 @@ Check your project reference and database backups before applying SQL. Test firs
 5. [Client permissions for accounts and moderation](supabase/migrations/20261227060318_restrict_prompt_arch_client_permissions.sql)
 6. [Author submission history](supabase/migrations/20261227062104_own_community_submissions.sql)
 7. [Published archive search](supabase/migrations/20261227064029_published_archive_search.sql)
+8. [Performance counts and admin report](supabase/migrations/20261228050639_aggregate_prompt_arch_vitals.sql)
 
 The author history migration is additive and applies once. The policy grants authors read access to their own Community submissions. It changes no statuses, moderation grants or private library permissions.
 
@@ -59,6 +60,16 @@ Revoke the role by setting it back to `user` in a privileged session. Access is 
 ### Password recovery
 
 Supabase sends the recovery email. Keep the confirmation link in the Reset Password email template and use a permitted return origin (including its trailing slash). The app relies on the Supabase PKCE exchange and the PASSWORD_RECOVERY event. It never sends email from the browser directly. Use a staging inbox to check delivery, link expiry and cancellation. Configure SMTP and rate limits in Supabase before sending production volumes.
+
+### Public search
+
+The search_prompt_archive SQL function runs as its caller. It limits both feeds to published entries, including for administrators, and matches literal search terms across content and metadata before paginating. The client sends up to 256 characters in a POST body and requests 50 results plus one lookahead row. Avoid logging request bodies. Substring search currently scans eligible records. Monitor query time as the archive grows before adding a search index.
+
+### Performance monitoring
+
+Keep the prompt_metrics schema outside the exposed API schemas. The public record_prompt_vital function is an anonymous write-only entry point to an internal counter. It accepts only the three Core Web Vitals and three standard ratings. The app uses the browser publishable key without a session, cookies or a referrer. The prompt_vital_report function runs as its caller. Row-level security limits results to administrators. No extra environment variables or third-party analytics accounts are required.
+
+The database retains up to nine aggregate rows per UTC day. The dashboard reads the latest 28 days. Provider logs and retention settings are managed separately. Explain this optional feature in the site's privacy notice. Treat measurements as indicative because participating browsers are self-selected and clients can submit repeated ratings. Monitor request volume and configure provider limits where necessary. To pause ingestion, revoke execute on the public reporting endpoint and the internal increment function for anon. The app ignores measurement delivery failures.
 
 ### Personal libraries
 
@@ -92,7 +103,7 @@ The application runs at the origin root. Keep the same production origin to reta
 
 The repository workflow `.github/workflows/prompt-arch.yml` runs the same `npm run check` for changes to the app or the workflow. It uses Node 24, installs Chromium and requires read-only repository access. Run the checks once per workspace because Playwright uses a fixed port. Vercel builds independently. Use the workflow result as a required check before merging if your repository has branch protection.
 
-Use a separate Supabase project for Vercel Preview deployments. Configure both public settings together. Check Vercel and Supabase logs for failed releases, provider errors and transfer volume. Keep emails, prompt text, signed preview URLs and authentication values out of diagnostic reports. For actual performance trends, collect aggregate Web Vitals only after agreeing to an analytics and privacy policy.
+Use a separate Supabase project for Vercel Preview deployments. Configure both public settings together. Check Vercel and Supabase logs for failed releases, provider errors and transfer volume. Keep emails, prompt text, signed preview URLs and authentication values out of diagnostic reports. Review the optional performance reporting policy and keep reporting off unless a visitor opts in.
 
 ## 4. Live release checks
 
@@ -102,7 +113,8 @@ Use a separate Supabase project for Vercel Preview deployments. Configure both p
 4. With a moderator account, review the full text and preview. Approve the test entry and confirm guest visibility. Reject another test entry and verify that it stays hidden. Check provider logs for failed sign-ins, blocked reads and failed uploads.
 5. Sign in, save a public prompt privately and add an image to the copy. Confirm the copy appears on a second device using the same account. Check that signing out hides it. Verify that a different account sees only its own library and the public feed. Confirm that guest imports require review.
 6. In staging, check **My submissions** with the author's account. Verify that approved records offer a public link, that a clean browser can open it, and that the private copy has no link. Open `/?prompt=curated.photo` to check the bundled example without publishing anything. For a frontend rollback, leave the additive policy in place. Earlier releases will ignore the link parameter.
-7. Promote only after the checks pass. Monitor Vercel build status, Auth errors, database request volume and Storage usage. Run Supabase's database advisors on the actual hosted project.
+7. On a staging deployment, search for an older published item and check both feed filters. Opt in, reload and interact with the page. Verify aggregate reporting as an administrator, then opt out again. Do not generate synthetic measurements in production.
+8. Promote only after the checks pass. Monitor Vercel build status, Auth errors, database request volume and Storage usage. Run Supabase's database advisors on the actual hosted project.
 
 ## Rollback
 

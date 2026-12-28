@@ -39,8 +39,13 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     )
     const own = await readFile('supabase/migrations/20261227062104_own_community_submissions.sql', 'utf8')
     const search = await readFile('supabase/migrations/20261227064029_published_archive_search.sql', 'utf8')
-    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal + permissions + own + search))
+    const metrics = await readFile(
+      'supabase/migrations/20261228050639_aggregate_prompt_arch_vitals.sql',
+      'utf8',
+    )
+    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal + permissions + own + search + metrics))
     await db.exec(sql)
+    await db.exec('drop policy prompt_metrics_admin on prompt_metrics.daily')
     await db.exec('drop policy community_read_own_submissions on public.community_prompts')
     await db.exec(await readFile('supabase/migrations/20261020_visual_prompt_metadata.sql', 'utf8'))
     await db.exec(await readFile('supabase/migrations/20261020_prompt_arch_community_security.sql', 'utf8'))
@@ -49,6 +54,7 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     await db.exec(permissions)
     await db.exec(own)
     await db.exec(search)
+    await db.exec(metrics)
     await db.exec(`
       insert into auth.users (id,email) values ('${owner}','user@example.org'),('${admin}','admin@example.org'),('${other}','other@example.org');
       update public.profiles set role='admin' where id='${admin}';
@@ -191,6 +197,25 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       { title: 'New' },
     ])
     assert.deepEqual(await rows("select title from search_prompt_archive('Second','','all')"), [])
+    await db.exec(`reset role;
+      insert into prompt_metrics.daily(day,metric,rating,samples)
+      values ((now() at time zone 'UTC')::date - 28, 'LCP','good', 100);`)
+    await login()
+    const report =
+      'select metric,good::int,needs_improvement::int,poor::int from public.prompt_vital_report()'
+    await rows("select public.record_prompt_vital('LCP','good')")
+    await rows("select public.record_prompt_vital('LCP','good')")
+    await rows("select public.record_prompt_vital('LCP','needs-improvement')")
+    await assert.rejects(rows("select public.record_prompt_vital('Other','poor')"), /check constraint/)
+    await assert.rejects(rows("select public.record_prompt_vital('INP','other')"), /check constraint/)
+    await assert.rejects(rows(report), /permission denied/)
+    await assert.rejects(rows('select * from prompt_metrics.daily'), /permission denied/)
+    await login(owner)
+    assert.deepEqual(await rows(report), [])
+    await assert.rejects(rows("select public.record_prompt_vital('LCP','good')"), /permission denied/)
+    await login(admin)
+    assert.deepEqual(await rows(report), [{ metric: 'LCP', good: 2, needs_improvement: 1, poor: 0 }])
+    await assert.rejects(rows('update prompt_metrics.daily set samples=999'), /permission denied/)
   } finally {
     await db.close()
   }
