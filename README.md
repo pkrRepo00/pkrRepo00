@@ -1,40 +1,25 @@
-# Hi, I'm Pushpesh Kumar Roy
+# Pushpesh Kumar Roy
 
-**Aspiring GenAI / AI Engineer | Python · LLM Applications · AI-Powered Developer Tools**
+I build tools for the parts of a workflow that people repeat. My current focus is **Python automation and generative AI**. I’m exploring how to give an agent useful tools while keeping the person at the keyboard in control.
 
-I’m a BCA + MCA graduate building practical projects at the intersection of generative AI, developer tooling, and web applications. I’m focused on turning AI APIs and LLMs into useful, approachable tools—with an emphasis on learning by building.
+## Selected work
 
-## What I'm working on
+### [Prompt Arch](https://github.com/pkrRepo00/pkrRepo00/tree/main/Prompt_Arch) · React, TypeScript, Supabase
 
-- **GenAI applications:** integrating LLM APIs into real projects and exploring reliable application patterns.
-- **AI agents & developer tools:** experimenting with AI-assisted command-line workflows and file/task automation.
-- **Python & APIs:** strengthening my foundations through small, practical projects.
-- **Web apps:** building and improving user-facing applications with modern JavaScript tooling.
+A prompt library with a deliberate boundary between private work and public submissions. Publishing creates a separate copy, so editing a personal prompt can’t silently change what someone else sees.
 
-## Featured projects
+[Database access tests](https://github.com/pkrRepo00/pkrRepo00/blob/main/Prompt_Arch/tests/database.test.ts) · [Community workflow](https://github.com/pkrRepo00/pkrRepo00/blob/main/Prompt_Arch/tests/community.spec.ts) · [CI runs](https://github.com/pkrRepo00/pkrRepo00/actions/workflows/prompt-arch.yml)
 
-| Project | What it explores |
-|---|---|
-| [AI CLI](https://github.com/pkrRepo00/Ai-CLI) | A Gemini-powered command-line assistant prototype for natural-language system tasks. **Experimental: review commands carefully before execution.** |
-| [NutriAI](https://github.com/pkrRepo00/nutriai) | An AI-powered nutrition-guide web app. |
-| [AI Quizmaster](https://github.com/pkrRepo00/v4.ai-quizmaster) | An AI-assisted quiz application. |
-| [Intelligent Notes](https://github.com/pkrRepo00/Intelligent_Notes) | An AI-focused notes application. |
+### [AI CLI](https://github.com/pkrRepo00/Ai-CLI) · Python, Gemini
 
-## Tech I'm learning and using
+An experiment in translating plain language into shell commands across Windows, Linux and macOS. The engineering question that interests me most is when a tool should stop and ask. Treat generated commands as untrusted and use an isolated environment.
 
-- **Languages:** Python, JavaScript / TypeScript
-- **AI:** LLM APIs, prompt design, GenAI application development
-- **Web:** React, Vite, Node.js
-- **Tools:** Git, GitHub, VS Code
+### [Intelligent Notes](https://github.com/pkrRepo00/Intelligent_Notes) · TypeScript, Express, Firebase
 
-I’m still growing my hands-on engineering experience, and I value clear documentation, practical experimentation, and honest progress over inflated claims.
+A workspace for importing documents and following connections between notes. Start with the [graph logic](https://github.com/pkrRepo00/Intelligent_Notes/blob/main/src/lib/graphEngine.ts) or the [AI request pipeline](https://github.com/pkrRepo00/Intelligent_Notes/blob/main/server/aiEngine.ts).
 
-## Collaboration
+## More experiments
 
-I’m interested in collaborating on beginner-friendly GenAI projects, AI developer tools, Python automation, and useful open-source applications.
+[Quizmaster](https://github.com/pkrRepo00/v4.ai-quizmaster) generates practice questions and feedback. [UI Atlas](https://github.com/pkrRepo00/pkrRepo00/tree/main/UI-Atlas) lets me compare interface patterns at different viewport sizes.
 
-**Contact:** [roypushpesh@outlook.com](mailto:roypushpesh@outlook.com)
-
----
-
-*Always learning. Building in public. Improving one project at a time.*
+[Public repositories](https://github.com/pkrRepo00?tab=repositories) · [Contribution history](https://github.com/pkrRepo00?tab=overview#year-link-2026)
