@@ -220,6 +220,7 @@ export function Topbar({ theme, toggleTheme, query, search, sidebar, create, sid
           type="search"
           value={query}
           aria-label="Search prompts"
+          maxLength={cloud ? 256 : undefined}
           placeholder={cloud ? 'Search this archive…' : 'Search prompts, tags, models…'}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
@@ -477,7 +478,12 @@ export function Library<P extends Prompt>({
         ) : (
           <div className={'grid' + (filters.list ? ' list' : '')}>
             {results.slice(0, limit).map((p) => (
-              <Card p={p} a={actions} key={p.id} filterTag={search} />
+              <Card
+                p={p}
+                a={actions}
+                key={'source' in p ? String(p.source) + p.id : p.id}
+                filterTag={search}
+              />
             ))}
           </div>
         ))}

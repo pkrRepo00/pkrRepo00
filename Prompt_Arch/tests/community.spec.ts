@@ -561,3 +561,51 @@ test('expired links and rate limits give safe recovery guidance', async ({ page:
   await button(p, 'Back to sign in').click()
   await expect(button(p, 'Sign in with email')).toBeVisible()
 })
+
+test('Community search finds older public entries in both feeds, narrows results and stays out of private search', async ({
+  page: p,
+}) => {
+  await mock(p)
+  const requests: { keywords: string; kind: string; feed: string }[] = []
+  await p.route('https://*.supabase.co/rest/v1/rpc/search_prompt_archive**', (r) => {
+    const data = r.request().postDataJSON()
+    requests.push(data)
+    const results = [
+      { ...entry, status: 'published', source: 'prompts', title: 'Ancient Acorn' },
+      {
+        ...entry,
+        status: 'published',
+        source: 'community_prompts',
+        title: 'Member Acorn',
+        prompt_type: 'Image',
+        id,
+      },
+    ]
+    return r.fulfill({
+      json: results.filter(
+        (x) => (data.feed === 'all' || x.source === data.feed) && (!data.kind || data.kind === x.prompt_type),
+      ),
+    })
+  })
+  await p.goto('/')
+  const search = p.getByRole('searchbox')
+  await search.fill('personal words')
+  await expect(p.getByText('No matching prompts')).toBeVisible()
+  await button(p, 'Community').click()
+  await expect(button(p, 'Curated test')).toBeVisible()
+  await search.fill('acorn')
+  await expect(button(p, 'Ancient Acorn')).toBeVisible()
+  await expect(button(p, 'Member Acorn')).toBeVisible()
+  expect(requests).toEqual([{ keywords: 'acorn', kind: '', feed: 'all' }])
+  await button(p, 'Community uploads').click()
+  await expect.poll(() => requests.at(-1)?.feed).toBe('community_prompts')
+  await expect(button(p, 'Member Acorn')).toBeVisible()
+  await expect(button(p, 'Ancient Acorn')).toHaveCount(0)
+  await button(p, 'All public').click()
+  await expect(button(p, 'Ancient Acorn')).toBeVisible()
+  await button(p, 'Image').click()
+  await expect.poll(() => requests.at(-1)?.kind).toBe('Image')
+  await expect(button(p, 'Member Acorn')).toBeVisible()
+  await button(p, 'Clear search').click()
+  await expect(button(p, 'All public')).toHaveCount(0)
+})

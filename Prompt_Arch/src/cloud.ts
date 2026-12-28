@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { url, key, configured } from './config'
 import { collections } from './starters'
-import { readLibrary, type Library, normalize, type Prompt, type PublicPrompt } from './model'
+import { readLibrary, type Library, normalize, type Prompt, type PublicPrompt, type Sort } from './model'
 import { checkMedia } from './media'
 
 const db = configured
@@ -152,6 +152,28 @@ export async function browse(
   return { prompts: await withPreviews(data, source), more: page.length > pageSize }
 }
 
+export async function searchArchive(
+  keywords: string,
+  kind: string,
+  feed: 'all' | 'prompts' | 'community_prompts',
+  sort: Sort,
+  start: number,
+  signal: AbortSignal,
+) {
+  const column = sort === 'Title A–Z' ? 'title' : sort === 'Last edited' ? 'updated_at' : 'created_at'
+  const ascending = sort === 'Title A–Z' || sort === 'Oldest first'
+  const { data, error } = await client()
+    .rpc('search_prompt_archive', { keywords, kind, feed })
+    .order(column, { ascending })
+    .order('source')
+    .order('id')
+    .range(start, start + pageSize)
+    .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(9000)]))
+  if (error) throw Error('Could not search all public prompts. Please try again.')
+  const rows: Record<string, unknown>[] = data.slice(0, pageSize)
+  return { prompts: await withPreviews(rows, 'archive'), more: data.length > pageSize }
+}
+
 export async function publishedPrompt(
   source: 'prompts' | 'community_prompts',
   id: string,
@@ -169,8 +191,13 @@ export async function publishedPrompt(
   if (data?.status !== 'published' || data.id !== id) return
   return (await withPreviews([data], source))[0]
 }
-async function withPreviews(data: Record<string, unknown>[], source: PublicPrompt['source']) {
-  const prompts = data.map((item) => toPublic(item, source))
+async function withPreviews(data: Record<string, unknown>[], source: PublicPrompt['source'] | 'archive') {
+  const prompts = data.map((item) =>
+    toPublic(
+      item,
+      source === 'archive' ? (item.source === 'community_prompts' ? 'community_prompts' : 'prompts') : source,
+    ),
+  )
   const paths = data
     .map((row) => String(row.media_url || ''))
     .filter((path) => /^private:[a-f0-9-]{36}\/[a-f0-9-]{36}\.[a-z]+$/.test(path))

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { BookmarkPlus, RefreshCw, View, Clock3, Globe2, EyeOff } from 'lucide-react'
 import { Library } from './Library'
-import { browse, pageSize, moderate, type Account } from './cloud'
+import { browse, searchArchive, pageSize, moderate, type Account } from './cloud'
 import { type Feed, type PublicPrompt } from './model'
 import { builtIn } from './templates'
 import { Confirm } from './dialogs'
@@ -65,23 +65,29 @@ export default function Community({
   const owner = active === 'My submissions' ? account?.id : undefined
   const table =
     active === 'Curated' ? 'prompts' : active === 'Legacy queue' ? 'prompt_suggestions' : 'community_prompts'
-  const fallback = !offset && !!error && active === 'Curated'
+  const [combined, setCombined] = useState(true)
+  const term = pending || owner ? '' : filters.query.trim()
+  const scope = term && combined ? 'all' : active === 'Curated' ? 'prompts' : 'community_prompts'
+  const kind = term ? filters.type : ''
+  const sorting = term ? filters.sort : 'Newest first'
+  const includeSamples = scope !== 'community_prompts' && !pending && !owner
+  const fallback = !offset && !!error && includeSamples
   const visible = useMemo(() => {
-    const curated =
-      active === 'Curated'
-        ? builtIn.filter(
-            (sample) => !items.some((p) => sample.title === p.title && sample.content === p.content),
-          )
-        : []
+    const curated = includeSamples
+      ? builtIn.filter(
+          (sample) => !items.some((p) => sample.title === p.title && sample.content === p.content),
+        )
+      : []
     return [...items, ...curated]
-  }, [active, items])
+  }, [includeSamples, items])
   function update() {
     setOffset(0)
     setReload((r) => r + 1)
   }
   useEffect(() => {
     setOffset(0)
-  }, [refresh])
+    if (!term) setCombined(true)
+  }, [refresh, term, kind, sorting, scope])
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
@@ -90,26 +96,33 @@ export default function Community({
       setItems([])
       setMore(false)
     }
-    browse(table, pending, offset, owner, controller.signal)
-      .then(({ prompts: rows, more }) => {
-        if (controller.signal.aborted) return
-        setItems((prev) => {
-          if (!offset) return rows
-          const ids = new Set(prev.map((p) => p.id))
-          return [...prev, ...rows.filter((row) => !ids.has(row.id))]
+    const run = () => {
+      const request = term
+        ? searchArchive(term, kind, scope, sorting, offset, controller.signal)
+        : browse(table, pending, offset, owner, controller.signal)
+      request
+        .then(({ prompts: rows, more }) => {
+          if (controller.signal.aborted) return
+          setItems((prev) => {
+            if (!offset) return rows
+            const ids = new Set(prev.map((p) => p.source + p.id))
+            return [...prev, ...rows.filter((row) => !ids.has(row.source + row.id))]
+          })
+          setMore(more)
         })
-        setMore(more)
-      })
-      .catch((err) => {
-        if (!controller.signal.aborted) setError(err.message)
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false)
-      })
+        .catch((err) => {
+          if (!controller.signal.aborted) setError(err.message)
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false)
+        })
+    }
+    const timer = window.setTimeout(run, term && !offset ? 250 : 0)
     return () => {
+      window.clearTimeout(timer)
       controller.abort()
     }
-  }, [table, owner, pending, offset, reload, refresh])
+  }, [table, owner, pending, offset, reload, refresh, term, kind, scope, sorting])
   return (
     <>
       <Library
@@ -124,11 +137,21 @@ export default function Community({
         before={
           <>
             <div className="feeds">
+              {term && (
+                <button aria-pressed={combined} onClick={() => setCombined(true)}>
+                  All public
+                </button>
+              )}
               {allowed.map((name) => (
                 <button
                   key={name}
-                  aria-pressed={active === name}
+                  aria-pressed={active === name && !(term && combined)}
                   onClick={() => {
+                    if (term && (name === 'Curated' || name === 'Community uploads')) {
+                      setCombined(false)
+                      setFeed(name)
+                      return
+                    }
                     if (active === name) return
                     setItems([])
                     setLoading(true)
@@ -147,6 +170,15 @@ export default function Community({
                 </button>
               )}
             </div>
+            {term && !error && (
+              <p className="submission-info" role="status">
+                {loading && !offset
+                  ? 'Searching published prompts…'
+                  : combined
+                    ? 'Results from Curated and Community uploads'
+                    : 'Results from ' + active}
+              </p>
+            )}
             {owner && (
               <p className="submission-info">
                 Only published submissions appear in Community uploads.{' '}
@@ -165,7 +197,11 @@ export default function Community({
             )}
             {more && (
               <p className="feed-note">
-                Search covers the {visible.length} loaded prompts. Load more below to expand your search.
+                {term
+                  ? 'More matching prompts are available below.'
+                  : pending || owner
+                    ? 'Search covers loaded submissions. Load more to expand your search.'
+                    : 'More prompts are available below. Search covers all public pages.'}
               </p>
             )}
           </>
@@ -181,7 +217,7 @@ export default function Community({
             </div>
           ) : !offset && loading ? (
             <p className="empty" role="status">
-              Loading archive…
+              {term ? 'Finding matches…' : 'Loading archive…'}
             </p>
           ) : null
         }
@@ -213,20 +249,27 @@ export default function Community({
               )}
             </>
           ),
-          extra: owner
-            ? (p) => <SubmissionStatus p={p} />
-            : pending
+          extra:
+            term && combined
               ? (p) => (
-                  <div className="review">
-                    <button className="secondary" onClick={() => setReview({ p, approve: false })}>
-                      Reject
-                    </button>
-                    <button className="primary" onClick={() => setReview({ p, approve: true })}>
-                      Approve
-                    </button>
+                  <div className="submission-status">
+                    {p.source === 'community_prompts' ? 'Community upload' : 'Curated'}
                   </div>
                 )
-              : undefined,
+              : owner
+                ? (p) => <SubmissionStatus p={p} />
+                : pending
+                  ? (p) => (
+                      <div className="review">
+                        <button className="secondary" onClick={() => setReview({ p, approve: false })}>
+                          Reject
+                        </button>
+                        <button className="primary" onClick={() => setReview({ p, approve: true })}>
+                          Approve
+                        </button>
+                      </div>
+                    )
+                  : undefined,
         }}
       />
       {more && !error && (

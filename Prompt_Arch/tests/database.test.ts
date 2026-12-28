@@ -38,7 +38,8 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       'utf8',
     )
     const own = await readFile('supabase/migrations/20261227062104_own_community_submissions.sql', 'utf8')
-    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal + permissions + own))
+    const search = await readFile('supabase/migrations/20261227064029_published_archive_search.sql', 'utf8')
+    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal + permissions + own + search))
     await db.exec(sql)
     await db.exec('drop policy community_read_own_submissions on public.community_prompts')
     await db.exec(await readFile('supabase/migrations/20261020_visual_prompt_metadata.sql', 'utf8'))
@@ -47,6 +48,7 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     await db.exec(personal)
     await db.exec(permissions)
     await db.exec(own)
+    await db.exec(search)
     await db.exec(`
       insert into auth.users (id,email) values ('${owner}','user@example.org'),('${admin}','admin@example.org'),('${other}','other@example.org');
       update public.profiles set role='admin' where id='${admin}';
@@ -122,6 +124,8 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     assert.deepEqual(await rows('select * from storage.objects'), [])
     assert.deepEqual(await rows('select title from public.community_prompts'), [])
     await login(admin)
+    assert.deepEqual(await rows("select title from search_prompt_archive('post','','all')"), [])
+    assert.deepEqual(await rows("select title from search_prompt_archive('Private','','all')"), [])
     assert.deepEqual(await rows('select id, role from public.profiles'), [{ id: admin, role: 'admin' }])
     assert.deepEqual(
       await rows(`select
@@ -172,6 +176,21 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       { title: 'Legacy' },
       { title: 'New' },
     ])
+    await db.exec(`reset role;
+      insert into prompts(title,content,prompt_type,tags,model_name,created_at) values
+        ('Archive original','A 50% crop','Image',array['forest'],'Acorn','2020-01-01');
+      insert into prompts(title,content) select 'Sample '||n, 'unrelated' from generate_series(1,55) n;`)
+    await login()
+    assert.deepEqual(
+      await rows("select title from search_prompt_archive('Acorn FOREST 50%','Image','all') limit 50"),
+      [{ title: 'Archive original' }],
+    )
+    assert.deepEqual(await rows("select title from search_prompt_archive('50%','Text','all')"), [])
+    assert.deepEqual(await rows("select title from search_prompt_archive('50%','','community_prompts')"), [])
+    assert.deepEqual(await rows("select title from search_prompt_archive('post','Untagged','all')"), [
+      { title: 'New' },
+    ])
+    assert.deepEqual(await rows("select title from search_prompt_archive('Second','','all')"), [])
   } finally {
     await db.close()
   }

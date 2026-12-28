@@ -29,6 +29,7 @@ Check your project reference and database backups before applying SQL. Test firs
 4. [Account libraries and private media](supabase/migrations/20261227054223_personal_prompt_libraries.sql)
 5. [Client permissions for accounts and moderation](supabase/migrations/20261227060318_restrict_prompt_arch_client_permissions.sql)
 6. [Author submission history](supabase/migrations/20261227062104_own_community_submissions.sql)
+7. [Published archive search](supabase/migrations/20261227064029_published_archive_search.sql)
 
 The author history migration is additive and applies once. The policy grants authors read access to their own Community submissions. It changes no statuses, moderation grants or private library permissions.
 
