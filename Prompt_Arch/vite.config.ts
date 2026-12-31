@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { SUPABASE_URL } from './src/origin.ts'
@@ -26,6 +27,16 @@ export default defineConfig(({ mode }) => {
         name: 'prompt-arch-origin-policy',
         apply: 'build',
         // Intersects with the static Vercel header. Each build permits only its own project.
+        async writeBundle(_options, bundle) {
+          const shell = bundle['index.html']
+          if (!shell || shell.type !== 'asset' || typeof shell.source !== 'string')
+            throw Error('Missing built HTML shell')
+          // Bundle the exact generated shell with the server function, including hashed assets.
+          await writeFile(
+            'server/generated-shell.mjs',
+            'export default ' + JSON.stringify(shell.source) + '\n',
+          )
+        },
         transformIndexHtml() {
           return [
             {

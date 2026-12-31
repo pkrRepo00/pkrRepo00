@@ -1149,3 +1149,13 @@ test('only the admin settings show performance counts, including an empty state 
   expect(await p.locator('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   await checkAccessibility(p)
 })
+
+test('built discovery function renders the exact Vite shell with hashed assets', async () => {
+  const api = (await import('../api/discovery.ts')).default
+  const result = await api.fetch(new Request('https://prompt.example.test/p/curated/photo'))
+  expect(result.status).toBe(200)
+  const html = await result.text()
+  expect(html).toMatch(/<script type="module" crossorigin src="\/assets\/index-[^"]+\.js">/)
+  expect(html).toContain('property="og:title"')
+  expect(html).toContain('Content-Security-Policy')
+})

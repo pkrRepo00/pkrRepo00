@@ -3,7 +3,6 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "functions": { "api/discovery.ts": { "includeFiles": "dist/index.html" } },
   "rewrites": [
     { "source": "/p/:feed/:id", "destination": "/api/discovery?kind=page&feed=:feed&id=:id" },
     { "source": "/p-image/:feed/:id", "destination": "/api/discovery?kind=image&feed=:feed&id=:id" },
