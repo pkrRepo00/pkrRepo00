@@ -1,4 +1,5 @@
 import { checkAccessibility } from './accessibility'
+import { handleDiscovery } from '../server/discovery.ts'
 import { test, expect, type Page } from '@playwright/test'
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
 const id = '00000000-0000-4000-abcd-000000000001'
@@ -92,7 +93,8 @@ test('browse public archive, switch feeds, save locally and submit for moderatio
   await button(p, 'Close dialog').click()
   await login(p)
   await button(p, 'Community').click()
-  await button(p, 'Share prompt').click()
+  await button(p, 'New prompt options').click()
+  await button(p, 'Share publicly').click()
   await p.getByLabel('Title', { exact: true }).fill('My suggestion')
   await p.getByPlaceholder('Write your prompt').fill('A short description')
   await button(p, 'Send for review').click()
@@ -102,6 +104,49 @@ test('browse public archive, switch feeds, save locally and submit for moderatio
   await button(p, 'Sign out').click()
   await expect(button(p, 'Guest user Sign in')).toBeVisible()
 })
+test('Community add menu creates private prompts by default and public sharing is separate', async ({
+  page: p,
+}) => {
+  const state: { row?: Snapshot } = {}
+  const writes = await mock(p, false, state)
+  await p.goto('/')
+  await p.setViewportSize({ width: 390, height: 812 })
+  await button(p, 'Toggle navigation').click()
+  await button(p, 'Community').click()
+  await button(p, 'New prompt options').click()
+  const privateChoice = button(p, 'Private prompt')
+  const box = await privateChoice.boundingBox()
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390)
+  await privateChoice.click()
+  await expect(p.getByRole('dialog')).toContainText('New prompt')
+  await p.getByLabel('Title', { exact: true }).fill('Guest private note')
+  await p.getByPlaceholder('Write your prompt').fill('Local content')
+  await button(p, 'Save prompt').click()
+  await expect(button(p, 'Guest private note')).toBeVisible()
+
+  await p.setViewportSize({ width: 1000, height: 812 })
+  await login(p)
+  await button(p, 'Community').click()
+  await button(p, 'New prompt options').click()
+  await button(p, 'Private prompt').click()
+  await p.getByLabel('Title', { exact: true }).fill('My private note')
+  await p.getByPlaceholder('Write your prompt').fill('Private content')
+  await button(p, 'Save prompt').click()
+  await expect(button(p, 'My private note')).toBeVisible()
+  expect(state.row?.library.prompts).toMatchObject([{ title: 'My private note' }])
+  expect(writes).toEqual([])
+  await button(p, 'Community').click()
+  await button(p, 'New prompt options').click()
+  await button(p, 'Share publicly').click()
+  await p.getByLabel('Title', { exact: true }).fill('Public submission')
+  await p.getByPlaceholder('Write your prompt').fill('Public content')
+  await button(p, 'Send for review').click()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  expect(writes).toMatchObject([{ title: 'Public submission', status: 'pending' }])
+  expect(state.row?.library.prompts).toMatchObject([{ title: 'My private note' }])
+})
+
 test('admin reviews pending submissions and publishes to curated archive', async ({ page: p }) => {
   const writes = await mock(p, true)
   await p.goto('/')
@@ -112,7 +157,8 @@ test('admin reviews pending submissions and publishes to curated archive', async
   await button(p, 'Publish').click()
   await expect(p.getByRole('dialog')).toHaveCount(0)
   expect(writes[0]).toMatchObject({ status: 'published' })
-  await button(p, 'Share prompt').click()
+  await button(p, 'New prompt options').click()
+  await button(p, 'Share publicly').click()
   await p.getByLabel('Title', { exact: true }).fill('New curated prompt')
   await p.getByPlaceholder('Write your prompt').fill('A curated prompt')
   await button(p, 'Publish prompt').click()
@@ -228,6 +274,28 @@ test('guests and members cannot unpublish published prompts', async ({ page: p }
     await p.keyboard.press('Escape')
   }
   expect(writes).toEqual([])
+})
+
+test('daily submission quota errors remain visible without discarding the draft', async ({ page: p }) => {
+  await mock(p)
+  await p.route('https://*.supabase.co/rest/v1/community_prompts**', (r) =>
+    r.request().method() === 'POST'
+      ? r.fulfill({
+          status: 400,
+          json: { code: 'P0001', message: 'Daily community submission limit reached (10 per UTC day).' },
+        })
+      : r.fallback(),
+  )
+  await p.goto('/')
+  await login(p)
+  await button(p, 'Community').click()
+  await button(p, 'New prompt options').click()
+  await button(p, 'Share publicly').click()
+  await p.getByLabel('Title', { exact: true }).fill('Quota draft')
+  await p.getByPlaceholder('Write your prompt').fill('Keep my text')
+  await button(p, 'Send for review').click()
+  await expect(p.getByRole('alert')).toContainText('Daily community submission limit reached (10)')
+  await expect(p.getByPlaceholder('Write your prompt')).toHaveValue('Keep my text')
 })
 
 test('community failure and retry do not block offline library', async ({ page: p }) => {
@@ -462,7 +530,8 @@ test('submission history is scoped to the author and stays separate from publish
   await expect(button(p, 'My submissions')).toHaveCount(0)
   await login(p)
   await button(p, 'Community').click()
-  await button(p, 'Share prompt').click()
+  await button(p, 'New prompt options').click()
+  await button(p, 'Share publicly').click()
   await p.getByLabel('Title', { exact: true }).fill('Member draft')
   await p.getByPlaceholder('Write your prompt').fill('New text')
   await button(p, 'Send for review').click()
@@ -620,10 +689,28 @@ test('copy public link opens a bundled prompt in a fresh browser and a saved cop
   await button(p, 'Copy public link').click()
   await expect(p.getByText('Link copied')).toBeVisible()
   const link = await p.evaluate(() => navigator.clipboard.readText())
-  expect(link).toBe('http://127.0.0.1:4191/?prompt=curated.photo')
+  expect(link).toBe('http://127.0.0.1:4191/p/curated/photo')
   const recipient = await browser.newPage()
   await mock(recipient)
+  await recipient.route('**/p/curated/photo', async (route) => {
+    const response = await handleDiscovery(new Request(route.request().url()), {
+      env: { VERCEL_ENV: 'production', PROMPT_ARCH_PUBLIC_ORIGIN: 'https://prompt.example.test' },
+      requestFetch: async () => {
+        throw Error('Bundled pages never query Supabase')
+      },
+    })
+    await route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: await response.text(),
+    })
+  })
   await recipient.goto(link)
+  await expect(recipient).toHaveTitle('Photorealistic image | Prompt Arch')
+  await expect(recipient.locator('meta[property="og:title"]')).toHaveAttribute(
+    'content',
+    'Photorealistic image | Prompt Arch',
+  )
   await expect(recipient.getByRole('dialog')).toContainText('Photorealistic image')
   await button(recipient, 'Save to library').click()
   await expect(recipient).toHaveURL('http://127.0.0.1:4191/')
@@ -660,6 +747,123 @@ test('direct links request only published records, support retry and handle miss
   await expect(p.getByRole('dialog')).toContainText('no longer public')
   await button(p, 'Browse Community').click()
   await expect(p.getByRole('dialog')).toHaveCount(0)
+})
+
+test('members report published prompts from shared links without sending identity or private content', async ({
+  page: p,
+}) => {
+  await mock(p)
+  let submitted = false
+  await p.route('https://*.supabase.co/rest/v1/community_prompts?**', (r) =>
+    r.fulfill({ json: [{ ...entry, id, status: 'published', title: 'Reportable prompt' }] }),
+  )
+  await p.route('https://*.supabase.co/rest/v1/prompt_reports**', (r) => {
+    expect(r.request().method()).toBe('POST')
+    expect(r.request().postDataJSON()).toEqual({
+      source: 'community_prompts',
+      prompt_id: id,
+      reason: 'privacy',
+      details: 'Possible privacy concern',
+    })
+    if (submitted) return r.fulfill({ status: 409, json: { code: '23505', message: 'Duplicate' } })
+    submitted = true
+    return r.fulfill({ status: 201 })
+  })
+  await p.goto('/p/member/' + id)
+  await button(p, 'Report prompt').click()
+  await expect(p.getByRole('dialog')).toContainText('Sign in')
+  await p.getByLabel('Email address').fill(user.email)
+  await p.getByLabel('Password', { exact: true }).fill('test-fixture')
+  await button(p, 'Sign in with email').click()
+  await button(p, 'Report prompt').click()
+  await p.getByRole('combobox', { name: 'Reason', exact: true }).selectOption('privacy')
+  await p.getByLabel('Optional details').fill('Possible privacy concern')
+  await button(p, 'Submit report').click()
+  await expect(p.getByRole('dialog')).toContainText('Report submitted')
+  await button(p, 'Done').click()
+  await button(p, 'Report prompt').click()
+  await p.getByRole('combobox', { name: 'Reason', exact: true }).selectOption('privacy')
+  await p.getByLabel('Optional details').fill('Possible privacy concern')
+  await button(p, 'Submit report').click()
+  await expect(p.getByRole('alert')).toContainText('already reported')
+  await button(p, 'Cancel').click()
+  await button(p, 'Close dialog').click()
+  await expect(button(p, 'Report queue')).toHaveCount(0)
+  await p.goto('/p/curated/photo')
+  await expect(p.getByRole('dialog')).toContainText('Photorealistic image')
+  await expect(button(p, 'Report prompt')).toHaveCount(0)
+})
+
+test('administrators review reports, dismiss or unpublish without exposing reporter identity', async ({
+  page: p,
+}) => {
+  await mock(p, true)
+  let visible = true
+  const firstReport = '00000000-0000-4000-abcd-000000000007'
+  const secondReport = '00000000-0000-4000-abcd-000000000008'
+  let reports = [
+    {
+      id: firstReport,
+      source: 'prompts',
+      prompt_id: id,
+      reason: 'spam',
+      details: 'Check the content',
+      created_at: '2026-12-30T00:00:00Z',
+    },
+    {
+      id: secondReport,
+      source: 'prompts',
+      prompt_id: id,
+      reason: 'privacy',
+      details: 'Another concern',
+      created_at: '2026-12-30T00:00:00Z',
+    },
+  ]
+  const reviews: { report_id: string; decision: string }[] = []
+  await p.route('https://*.supabase.co/rest/v1/prompts?**', (r) =>
+    r.fulfill({
+      json: visible ? [{ ...entry, id, status: 'published', title: 'Public report target' }] : [],
+    }),
+  )
+  await p.route('https://*.supabase.co/rest/v1/prompt_reports?**', (r) => {
+    const q = new URL(r.request().url()).searchParams
+    expect(q.get('status')).toBe('eq.open')
+    expect(q.get('select')).toBe('id,source,prompt_id,reason,details,created_at')
+    return r.fulfill({ json: reports })
+  })
+  await p.route('https://*.supabase.co/rest/v1/rpc/review_prompt_report**', (r) => {
+    const body = r.request().postDataJSON()
+    reviews.push(body)
+    if (body.decision === 'unpublish') {
+      visible = false
+      reports = []
+    } else reports = reports.filter((report) => report.id !== body.report_id)
+    return r.fulfill({ json: null })
+  })
+  await p.goto('/')
+  await login(p)
+  await button(p, 'Community').click()
+  await expect(button(p, 'Public report target')).toBeVisible()
+  await button(p, 'Report queue').click()
+  const queue = p.getByRole('dialog', { name: 'Report queue' })
+  const first = queue.locator('section').filter({ hasText: 'Spam or misleading content' })
+  await first.getByRole('button', { name: 'Dismiss' }).click()
+  await button(p, 'Dismiss').click()
+  await expect(queue.getByText('Spam or misleading content')).toHaveCount(0)
+  const second = queue.locator('section').filter({ hasText: 'Private or personal information' })
+  await expect(second.getByRole('link', { name: 'View public prompt' })).toHaveAttribute(
+    'href',
+    '/p/curated/' + id,
+  )
+  await second.getByRole('button', { name: 'Unpublish' }).click()
+  await button(p, 'Unpublish').click()
+  await expect(queue.getByText('No open reports.')).toBeVisible()
+  await queue.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(button(p, 'Public report target')).toHaveCount(0)
+  expect(reviews).toEqual([
+    { report_id: firstReport, decision: 'dismiss' },
+    { report_id: secondReport, decision: 'unpublish' },
+  ])
 })
 
 test('account and moderation views support keyboard access and mobile layout', async ({ page: p }) => {
@@ -789,6 +993,61 @@ test('Community search finds older public entries in both feeds, narrows results
   await expect(button(p, 'Member Acorn')).toBeVisible()
   await button(p, 'Clear search').click()
   await expect(button(p, 'All public')).toHaveCount(0)
+})
+
+test('public type filters and last-edited sorting apply before paging without a search term', async ({
+  page: p,
+}) => {
+  await mock(p)
+  const records = Array.from({ length: 52 }, (_, n) => ({
+    ...entry,
+    id: 'mock-' + n,
+    title: n === 51 ? 'Older matching video' : 'Text ' + n,
+    prompt_type: n === 51 ? 'Video' : 'Text',
+    status: 'published',
+    tags: n === 51 ? [] : ['tagged'],
+    created_at: new Date(Date.UTC(2025, 0, 52 - n)).toISOString(),
+    updated_at: new Date(Date.UTC(2026, 0, n + 1)).toISOString(),
+  }))
+  const requests: URLSearchParams[] = []
+  await p.route('https://*.supabase.co/rest/v1/community_prompts?**', (r) => {
+    const q = new URL(r.request().url()).searchParams
+    requests.push(q)
+    expect(q.get('status')).toBe('eq.published')
+    const kind = q.get('prompt_type')?.slice(3)
+    const untagged = q.get('tags') === 'eq.{}'
+    const order = q.get('order') || ''
+    const rows = records
+      .filter((row) => (!kind || row.prompt_type === kind) && (!untagged || !row.tags.length))
+      .sort((a, b) =>
+        order.startsWith('updated_at.desc')
+          ? b.updated_at.localeCompare(a.updated_at)
+          : b.created_at.localeCompare(a.created_at),
+      )
+    const offset = Number(q.get('offset'))
+    return r.fulfill({ json: rows.slice(offset, offset + 51) })
+  })
+  await p.goto('/')
+  await button(p, 'Community').click()
+  await button(p, 'Community uploads').click()
+  await expect(button(p, 'Text 0')).toBeVisible()
+  await expect(button(p, 'Older matching video')).toHaveCount(0)
+  await button(p, 'Video').click()
+  await expect(button(p, 'Older matching video')).toBeVisible()
+  expect(requests.at(-1)?.get('prompt_type')).toBe('eq.Video')
+  expect(requests.at(-1)?.get('offset')).toBe('0')
+  await button(p, 'All').click()
+  await expect(button(p, 'Text 0')).toBeVisible()
+  await button(p, 'Sort prompts, Newest first').click()
+  await button(p, 'Last edited').click()
+  await expect.poll(() => requests.at(-1)?.get('order')).toBe('updated_at.desc,id.asc')
+  expect(requests.at(-1)?.get('select')).toContain('updated_at')
+  await expect(p.getByRole('article').first()).toContainText('Older matching video')
+  await button(p, 'More prompt types').click()
+  await button(p, 'Untagged').click()
+  await expect.poll(() => requests.at(-1)?.get('tags')).toBe('eq.{}')
+  await expect(p.getByRole('article')).toHaveCount(1)
+  await expect(p.getByRole('searchbox')).toHaveValue('')
 })
 
 test('Core Web Vitals are opt-in and send only a rating without a session or page URL', async ({

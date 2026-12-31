@@ -14,8 +14,12 @@ export default defineConfig(({ mode }) => {
       'Provide both VITE_SUPABASE_URL and a browser-safe VITE_SUPABASE_PUBLISHABLE_KEY, or leave both unset.',
     )
   }
-  const origin = url ?? SUPABASE_URL
+  const preview = process.env.VERCEL_ENV === 'preview'
+  const offline = vars.VITE_PROMPT_ARCH_OFFLINE === 'true' || (preview && (!url || url === SUPABASE_URL))
+  const origin = offline ? '' : (url ?? SUPABASE_URL)
+  const media = origin ? ' ' + origin + '/storage/v1/' : ''
   return {
+    define: { 'import.meta.env.VITE_PROMPT_ARCH_OFFLINE': JSON.stringify(String(offline)) },
     plugins: [
       react(),
       {
@@ -28,10 +32,19 @@ export default defineConfig(({ mode }) => {
               tag: 'meta',
               attrs: {
                 'http-equiv': 'Content-Security-Policy',
-                content: `connect-src 'self' ${origin}; img-src 'self' blob: ${origin}/storage/v1/; media-src 'self' blob: ${origin}/storage/v1/`,
+                content: `connect-src 'self'${origin ? ' ' + origin : ''}; img-src 'self' blob:${media}; media-src 'self' blob:${media}`,
               },
               injectTo: 'head-prepend',
             },
+            ...(preview || offline
+              ? [
+                  {
+                    tag: 'meta',
+                    attrs: { name: 'robots', content: 'noindex, nofollow' },
+                    injectTo: 'head' as const,
+                  },
+                ]
+              : []),
           ]
         },
       },

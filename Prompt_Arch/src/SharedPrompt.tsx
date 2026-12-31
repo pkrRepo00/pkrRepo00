@@ -4,8 +4,14 @@ import type { PublicPrompt } from './model'
 import { resolveLink } from './links'
 import { Details, Modal } from './ui'
 
-type Props = { value: string; close: () => void; save: (p: PublicPrompt) => void; blocked: boolean }
-export default function SharedPrompt({ value, close, save, blocked }: Props) {
+type Props = {
+  value: string
+  close: () => void
+  save: (p: PublicPrompt) => void
+  blocked: boolean
+  report: (p: PublicPrompt) => void
+}
+export default function SharedPrompt({ value, close, save, blocked, report }: Props) {
   const [item, setItem] = useState<PublicPrompt>()
   const [state, setState] = useState<'loading' | 'missing' | 'offline'>('loading')
   useEffect(() => {
@@ -27,6 +33,7 @@ export default function SharedPrompt({ value, close, save, blocked }: Props) {
       <Details
         p={item}
         close={close}
+        report={report}
         actions={
           <button className="secondary" disabled={blocked} onClick={() => save(item)}>
             <BookmarkPlus />

@@ -48,6 +48,7 @@ type Props = Pick<
   open: (p: PublicPrompt) => void
   save: (p: PublicPrompt) => void
   bulk: () => void
+  reports: () => void
   refresh: number
   notice: (s: string) => void
 }
@@ -58,6 +59,7 @@ export default function Community({
   open,
   save,
   bulk,
+  reports,
   refresh,
   notice,
   ...filters
@@ -80,8 +82,9 @@ export default function Community({
   const [combined, setCombined] = useState(true)
   const term = pending || owner ? '' : filters.query.trim()
   const scope = term && combined ? 'all' : active === 'Curated' ? 'prompts' : 'community_prompts'
-  const kind = term ? filters.type : ''
-  const sorting = term ? filters.sort : 'Newest first'
+  const publicFeed = !pending && !owner
+  const kind = publicFeed ? filters.type : ''
+  const sorting = publicFeed ? filters.sort : 'Newest first'
   const includeSamples = scope !== 'community_prompts' && !pending && !owner
   const fallback = !offset && !!error && includeSamples
   const visible = useMemo(() => {
@@ -111,7 +114,7 @@ export default function Community({
     const run = () => {
       const request = term
         ? searchArchive(term, kind, scope, sorting, offset, controller.signal)
-        : browse(table, pending, offset, owner, controller.signal)
+        : browse(table, pending, offset, owner, controller.signal, kind, sorting)
       request
         .then(({ prompts: rows, more }) => {
           if (controller.signal.aborted) return
@@ -177,9 +180,14 @@ export default function Community({
                 </button>
               ))}
               {account?.admin && (
-                <button className="secondary" onClick={bulk}>
-                  Import public JSON
-                </button>
+                <>
+                  <button className="secondary" onClick={bulk}>
+                    Import public JSON
+                  </button>
+                  <button className="secondary" onClick={reports}>
+                    Report queue
+                  </button>
+                </>
               )}
             </div>
             {term && !error && (
@@ -213,7 +221,7 @@ export default function Community({
                   ? 'More matching prompts are available below.'
                   : pending || owner
                     ? 'Search covers loaded submissions. Load more to expand your search.'
-                    : 'More prompts are available below. Search covers all public pages.'}
+                    : 'More prompts are available below. Search, type filters and sorting cover all public pages.'}
               </p>
             )}
           </>

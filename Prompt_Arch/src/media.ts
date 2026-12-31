@@ -46,7 +46,12 @@ export async function storeBlob(id: string, blob: Blob) {
   if (!path) return transaction('readwrite', (s) => s.put({ id, blob, type: blob.type }))
   const { personalBucket } = await import('./cloud')
   const { error } = await personalBucket().upload(path, blob, { contentType: blob.type, cacheControl: '0' })
-  if (error) throw Error('Could not upload this private preview. Check the file size and connection.')
+  if (error)
+    throw Error(
+      /daily private preview upload limit reached/i.test(error.message)
+        ? 'Daily private preview upload limit reached (100). Try again after midnight UTC.'
+        : 'Could not upload this private preview. Check the file size, connection, or daily upload limit.',
+    )
 }
 export async function removeBlob(id: string) {
   const path = remotePath(id)

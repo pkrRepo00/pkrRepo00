@@ -7,6 +7,7 @@ import {
   CodeXml,
   Copy,
   FileText,
+  Flag,
   Image as Picture,
   Link2,
   Microscope,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react'
 import { type Prompt, type PublicPrompt, clipboard, fill, fieldNames, settingsList } from './model'
 import { publicLink } from './links'
+import { isPublishedArchiveEntry } from './publicPaths'
 import { getBlob } from './media'
 
 export const icons: Record<string, LucideIcon> = {
@@ -267,7 +269,17 @@ export function CopyButton({
     </button>
   )
 }
-export function Details({ p, close, actions }: { p: Prompt; close: () => void; actions: ReactNode }) {
+export function Details({
+  p,
+  close,
+  actions,
+  report,
+}: {
+  p: Prompt
+  close: () => void
+  actions: ReactNode
+  report?: (item: PublicPrompt) => void
+}) {
   const [fields, setFields] = useState<Record<string, string>>({})
   const [include, setInclude] = useState(true)
   const link = 'source' in p ? publicLink(p as PublicPrompt) : ''
@@ -293,6 +305,12 @@ export function Details({ p, close, actions }: { p: Prompt; close: () => void; a
               Copy public link
             </button>
             <span role="status">{linkNotice}</span>
+            {report && 'source' in p && isPublishedArchiveEntry(p as PublicPrompt) && (
+              <button className="link" onClick={() => report(p as PublicPrompt)}>
+                <Flag size={16} />
+                Report prompt
+              </button>
+            )}
           </div>
         )}
         {p.mediaId || p.cover || ('mediaUrl' in p && p.mediaUrl) ? (

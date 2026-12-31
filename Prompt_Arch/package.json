@@ -13,7 +13,7 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "test:e2e": "playwright test",
     "check": "npm run lint && npm test && npm run build && npm run test:e2e",
-    "lint": "oxlint --deny-warnings src tests *.config.ts && prettier --check src tests *.config.ts",
+    "lint": "oxlint --deny-warnings src server api tests *.config.ts && prettier --check src server api tests *.config.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

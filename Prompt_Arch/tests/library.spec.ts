@@ -173,6 +173,60 @@ test('mobile navigation and controls fit the viewport', async ({ page: p }) => {
   await button(p, 'New prompt').click()
   await expect(p.getByRole('combobox', { name: 'Collection', exact: true })).toHaveValue('Research')
 })
+test('mobile dialog titles wrap without horizontal scrollbars and keep vertical scrolling', async ({
+  page: p,
+}) => {
+  const title = ('Long title — ' + 'unbroken'.repeat(20)).slice(0, 120)
+  await p.setViewportSize({ width: 320, height: 540 })
+  await p.addInitScript(
+    ({ key, title }) =>
+      localStorage.setItem(
+        key,
+        JSON.stringify({ prompts: [{ title, content: 'Local fixture' }], categories: [] }),
+      ),
+    { key, title },
+  )
+  await p.goto('/')
+  await button(p, title).click()
+  const heading = p.getByRole('dialog').getByRole('heading', { name: title })
+  const dimensions = await heading.evaluate((el) => ({
+    overflowX: getComputedStyle(el).overflowX,
+    scrollbarWidth: getComputedStyle(el).scrollbarWidth,
+    scrollbarColor: getComputedStyle(el).scrollbarColor,
+    width: el.clientWidth,
+    scrollWidth: el.scrollWidth,
+    height: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+  }))
+  expect(dimensions.overflowX).toBe('hidden')
+  expect(dimensions.scrollbarWidth).toBe('thin')
+  expect(dimensions.scrollbarColor).not.toBe('auto')
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width)
+  expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.height)
+  await heading.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  expect(await heading.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await expect(p.getByRole('dialog').getByRole('button', { name: 'Copy prompt' })).toBeVisible()
+  await button(p, 'Close dialog').click()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+})
+
+test('touch dialogs hide persistent grey scrollbars without disabling scroll', async ({ browser }) => {
+  const p = await browser.newPage({ viewport: { width: 360, height: 540 }, isMobile: true, hasTouch: true })
+  await p.goto('/')
+  await button(p, 'New prompt').click()
+  const body = p.getByRole('dialog').locator('.scrollable')
+  expect(await body.evaluate((el) => getComputedStyle(el).scrollbarWidth)).toBe('none')
+  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  await body.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  expect(await body.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await expect(p.getByRole('dialog').getByRole('button', { name: 'Save prompt' })).toBeVisible()
+  await p.close()
+})
+
 test('production CSP, no external library requests and accessible controls', async ({ page: p }) => {
   const remote: string[] = []
   const errors: string[] = []

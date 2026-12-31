@@ -1017,6 +1017,9 @@ dialog {
   color: var(--text);
   background: var(--panel);
   box-shadow: 0 20px 80px #0006;
+  /* Match the app theme instead of the browser's bright native scrollbars. */
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 65%, var(--panel)) transparent;
 }
 dialog.wide {
   width: min(690px, 94vw);
@@ -1046,9 +1049,12 @@ dialog header {
   justify-content: space-between;
 }
 dialog h2 {
+  min-width: 0;
   overflow-wrap: anywhere;
   max-height: 18vh;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   font-size: 21px;
 }
 dialog footer {
@@ -1065,6 +1071,20 @@ dialog footer {
   padding: 22px 24px;
   scrollbar-width: thin;
   overflow-wrap: anywhere;
+}
+/* Touch users scroll directly; remove persistent native bars on mobile.
+   Keyboard-focused scroll regions still get a visible themed indicator. */
+@media (pointer: coarse) {
+  dialog,
+  dialog h2,
+  dialog .scrollable {
+    scrollbar-width: none;
+  }
+  dialog:focus-visible,
+  dialog h2:focus-visible,
+  dialog .scrollable:focus-visible {
+    scrollbar-width: thin;
+  }
 }
 .scrollable > * {
   flex-shrink: 0;

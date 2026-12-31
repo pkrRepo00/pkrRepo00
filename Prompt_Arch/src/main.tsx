@@ -35,6 +35,7 @@ import {
 } from './model'
 import { beginMonitoring } from './vitals'
 import { useLibrary } from './useLibrary'
+import { publicReference } from './publicPaths'
 import { mediaKey, getBlob, removeBlob, storeBlob } from './media'
 import { configured, url } from './config'
 import type { Account } from './cloud'
@@ -44,6 +45,8 @@ import './styles.css'
 const Editor = lazy(() => import('./Editor'))
 const SharedPrompt = lazy(() => import('./SharedPrompt'))
 const Community = lazy(() => import('./Community'))
+const ReportQueue = lazy(() => import('./Reports'))
+const ReportForm = lazy(() => import('./Reports').then((m) => ({ default: m.ReportForm })))
 
 function pref(key: string, value?: string) {
   try {
@@ -75,6 +78,8 @@ type Panel =
   | 'delete'
   | 'shared'
   | 'details'
+  | 'report'
+  | 'reportQueue'
   | 'edit'
 function Root() {
   const [account, setAccount] = useState<Account | null | undefined>(() => (hasSession() ? undefined : null))
@@ -135,7 +140,7 @@ function Root() {
 
 function App({ account, connect }: { account: Account | null; connect: () => void }) {
   const { initial, data, commit, loading, error, saving, reload } = useLibrary(account?.id)
-  const [link] = useState(() => new URLSearchParams(location.search).get('prompt'))
+  const [link] = useState(() => publicReference(location.pathname, location.search))
   const [feed, setFeed] = useState<Feed>(link?.startsWith('member.') ? 'Community uploads' : 'Curated')
   const [view, setView] = useState<View>(link !== null ? 'Community' : 'All prompts')
   const [category, setCategory] = useState('')
@@ -149,6 +154,7 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
   const [panel, setPanel] = useState<Panel | undefined>(link !== null ? 'shared' : undefined)
   const [draft, setDraft] = useState<Draft>()
   const [selected, select] = useState<Prompt | PublicPrompt>()
+  const [reportFrom, setReportFrom] = useState<'shared' | 'details'>('details')
   const [notice, setNotice] = useState('')
   const [refresh, setRefresh] = useState(0)
   const [stale, setStale] = useState(false)
@@ -203,6 +209,7 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
     if (panel === 'shared') {
       const current = new URL(location.href)
       current.searchParams.delete('prompt')
+      if (current.pathname.startsWith('/p/')) current.pathname = '/'
       history.replaceState(history.state, '', current)
     }
     show()
@@ -266,9 +273,15 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
     show('edit')
   }
   function create() {
-    if (!cloud && (loading || error || saving)) setNotice('Wait for your library to finish syncing.')
-    else if (!cloud) edit()
-    else if (!account) show('account')
+    if (loading || error || saving) {
+      setNotice('Wait for your library to finish syncing.')
+      return
+    }
+    if (cloud) navigate('All prompts')
+    edit()
+  }
+  function createPublic() {
+    if (!account) show('account')
     else edit(account.admin ? 'publish' : 'submit')
   }
   useEffect(() => {
@@ -387,6 +400,15 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
     select(p)
     show('details')
   }
+  function reportPublic(p: PublicPrompt, from: 'shared' | 'details') {
+    if (!account) {
+      show('account')
+      return
+    }
+    select(p)
+    setReportFrom(from)
+    show('report')
+  }
   const blocked = loading || !!error || saving
   const space = !!category && category !== 'Uncategorized'
   return (
@@ -414,6 +436,7 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
           sidebar={() => (window.innerWidth <= 850 ? toggleDrawer() : setCollapsed((v) => !v))}
           sidebarOpen={window.innerWidth <= 850 ? drawer : !collapsed}
           create={create}
+          createPublic={createPublic}
           cloud={cloud}
         />
         <div className="content">
@@ -442,6 +465,7 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
                 open={open}
                 save={savePublic}
                 bulk={() => show('bulk')}
+                reports={() => show('reportQueue')}
                 refresh={refresh}
                 notice={setNotice}
               />
@@ -624,13 +648,20 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
             </p>
           }
         >
-          <SharedPrompt value={link} close={close} save={savePublic} blocked={blocked} />
+          <SharedPrompt
+            value={link}
+            close={close}
+            save={savePublic}
+            blocked={blocked}
+            report={(p) => reportPublic(p, 'shared')}
+          />
         </Suspense>
       )}
       {panel === 'details' && selected && (
         <Details
           p={selected}
           close={close}
+          report={(p) => reportPublic(p, 'details')}
           actions={
             'source' in selected ? (
               selected.source !== 'prompt_suggestions' && (
@@ -647,6 +678,43 @@ function App({ account, connect }: { account: Account | null; connect: () => voi
             )
           }
         />
+      )}
+      {panel === 'report' && selected && 'source' in selected && account && (
+        <Suspense
+          fallback={
+            <p role="status" className="toast">
+              Opening report…
+            </p>
+          }
+        >
+          <ReportForm
+            item={selected}
+            account={account}
+            close={() => show(reportFrom)}
+            done={() => {
+              show(reportFrom)
+              setNotice('Report submitted')
+            }}
+          />
+        </Suspense>
+      )}
+      {panel === 'reportQueue' && account?.admin && (
+        <Suspense
+          fallback={
+            <p role="status" className="toast">
+              Opening report queue…
+            </p>
+          }
+        >
+          <ReportQueue
+            account={account}
+            close={close}
+            changed={(message) => {
+              setRefresh((r) => r + 1)
+              setNotice(message)
+            }}
+          />
+        </Suspense>
       )}
       {panel === 'account' && <AccountDialog account={account} close={close} done={done} />}
       {panel === 'transfer' && <Transfer owner={account?.id} library={data} close={close} apply={change} />}

@@ -3,6 +3,7 @@ import { url, key, configured } from './config'
 import { collections } from './starters'
 import { readLibrary, type Library, normalize, type Prompt, type PublicPrompt, type Sort } from './model'
 import { checkMedia } from './media'
+import { archiveId, isPublishedArchiveEntry } from './publicPaths'
 
 const db = configured
   ? createClient(url, key, {
@@ -132,20 +133,38 @@ function toPublic(row: Record<string, unknown>, source: PublicPrompt['source']):
   return { ...normalize(row), source, mediaUrl, status }
 }
 export const pageSize = 50
+const currentFields = `${fields},updated_at` as const
+function archiveOrder(sort: Sort) {
+  return {
+    column: sort === 'Title A–Z' ? 'title' : sort === 'Last edited' ? 'updated_at' : 'created_at',
+    ascending: sort === 'Title A–Z' || sort === 'Oldest first',
+  }
+}
 export async function browse(
   source: PublicPrompt['source'],
   pending: boolean,
   start: number,
   owner: string | undefined,
   signal: AbortSignal,
+  kind: string,
+  sort: Sort,
 ) {
-  const query = client().from(source).select(fields)
-  const scope = owner ? query.eq('created_by', owner) : query.eq('status', pending ? 'pending' : 'published')
+  const query = client()
+    .from(source)
+    .select(source === 'prompt_suggestions' ? fields : currentFields)
+  let scope = owner ? query.eq('created_by', owner) : query.eq('status', pending ? 'pending' : 'published')
+  const publiclyListed = !pending && !owner && source !== 'prompt_suggestions'
+  if (publiclyListed && kind)
+    scope = kind === 'Untagged' ? scope.eq('tags', '{}') : scope.eq('prompt_type', kind)
+  const { column, ascending } = publiclyListed
+    ? archiveOrder(sort)
+    : { column: 'created_at', ascending: pending }
   const { data: page, error } = await scope
-    .order('created_at', { ascending: pending })
+    .order(column, { ascending })
     .order('id')
     .range(start, start + pageSize)
     .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(9000)]))
+    .overrideTypes<Record<string, unknown>[], { merge: false }>()
   if (error) throw Error('Could not reach the community archive. Check your connection and try again.')
   // PostgREST ranges are inclusive. Sign only the 50 entries the user can actually see.
   const data = page.slice(0, pageSize)
@@ -160,8 +179,7 @@ export async function searchArchive(
   start: number,
   signal: AbortSignal,
 ) {
-  const column = sort === 'Title A–Z' ? 'title' : sort === 'Last edited' ? 'updated_at' : 'created_at'
-  const ascending = sort === 'Title A–Z' || sort === 'Oldest first'
+  const { column, ascending } = archiveOrder(sort)
   const { data, error } = await client()
     .rpc('search_prompt_archive', { keywords, kind, feed })
     .order(column, { ascending })
@@ -182,7 +200,7 @@ export async function publishedPrompt(
   // The explicit publication filter applies even for an administrator or the original author.
   const { data, error } = await client()
     .from(source)
-    .select(fields)
+    .select(currentFields)
     .eq('id', id)
     .eq('status', 'published')
     .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(9000)]))
@@ -242,7 +260,12 @@ export async function contribute(p: Prompt, file: File | null, account: Account)
     checkMedia(file, true)
     path = account.id + '/' + crypto.randomUUID() + '.' + file.type.split('/')[1]
     const { error } = await bucket.upload(path, file, { contentType: file.type })
-    if (error) throw Error('Could not upload this preview. Check your connection or select another file.')
+    if (error)
+      throw Error(
+        /daily public preview upload limit reached/i.test(error.message)
+          ? 'Daily public preview upload limit reached. Try again after midnight UTC.'
+          : 'Could not upload this preview. Check your connection, daily upload limit, or file.',
+      )
     media_url = 'private:' + path
   }
   const { error } = await client()
@@ -255,7 +278,11 @@ export async function contribute(p: Prompt, file: File | null, account: Account)
     })
   if (error) {
     if (path) await bucket.remove([path])
-    throw Error('Could not submit this prompt. Check your sign-in and try again.')
+    throw Error(
+      /daily community submission limit reached/i.test(error.message)
+        ? 'Daily community submission limit reached (10). Try again after midnight UTC.'
+        : 'Could not submit this prompt. Check your sign-in and try again.',
+    )
   }
 }
 export async function bulkPublish(items: Prompt[], account: Account) {
@@ -279,17 +306,7 @@ export async function moderate(item: PublicPrompt, approve: boolean) {
   if (error) throw Error('Review failed. Refresh the queue and check your permissions.')
 }
 
-// Bundled examples have named IDs, not rows in either public archive table.
-const archiveId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
-export function canUnpublish(
-  item: PublicPrompt,
-): item is PublicPrompt & { source: 'prompts' | 'community_prompts' } {
-  return (
-    item.status === 'published' &&
-    (item.source === 'prompts' || item.source === 'community_prompts') &&
-    archiveId.test(item.id)
-  )
-}
+export const canUnpublish = isPublishedArchiveEntry
 
 export async function unpublish(item: PublicPrompt, account: Account | null) {
   if (!account?.admin || !canUnpublish(item))
@@ -360,6 +377,72 @@ export async function withdrawSubmission(item: PublicPrompt, account: Account | 
   } catch {
     return incomplete
   }
+}
+
+export const reportReasons = {
+  spam: 'Spam or misleading content',
+  harmful: 'Harmful or abusive content',
+  privacy: 'Private or personal information',
+  copyright: 'Copyright concern',
+  other: 'Other',
+} as const
+export type ReportReason = keyof typeof reportReasons
+export type PromptReport = {
+  id: string
+  source: 'prompts' | 'community_prompts'
+  prompt_id: string
+  reason: ReportReason
+  details: string
+  created_at: string
+}
+
+export async function reportPrompt(
+  item: PublicPrompt,
+  reason: ReportReason,
+  details: string,
+  account: Account | null,
+) {
+  if (
+    !account ||
+    !isPublishedArchiveEntry(item) ||
+    !Object.hasOwn(reportReasons, reason) ||
+    details.length > 500
+  )
+    throw Error('Sign in and choose a reason for a published archive prompt.')
+  const { error } = await client().from('prompt_reports').insert({
+    source: item.source,
+    prompt_id: item.id,
+    reason,
+    details: details.trim(),
+  })
+  if (error?.code === '23505') throw Error('You have already reported this prompt.')
+  if (error && /daily report limit reached/i.test(error.message))
+    throw Error('Daily report limit reached (10). Try again after midnight UTC.')
+  if (error) throw Error('Could not send this report. The prompt may no longer be public.')
+}
+
+export async function readReports(start: number, account: Account | null, signal: AbortSignal) {
+  if (!account?.admin) throw Error('Admin access required.')
+  const { data, error } = await client()
+    .from('prompt_reports')
+    .select('id,source,prompt_id,reason,details,created_at')
+    .eq('status', 'open')
+    .order('created_at')
+    .order('id')
+    .range(start, start + pageSize)
+    .abortSignal(signal)
+  if (error) throw Error('Could not load reports. Check your connection and permissions.')
+  return { reports: data.slice(0, pageSize) as PromptReport[], more: data.length > pageSize }
+}
+
+export async function reviewReport(
+  report: PromptReport,
+  decision: 'dismiss' | 'unpublish',
+  account: Account | null,
+) {
+  if (!account?.admin) throw Error('Admin access required.')
+  const { error } = await client().rpc('review_prompt_report', { report_id: report.id, decision })
+  if (error) throw Error('Review failed. Refresh reports and check your permissions.')
 }
 
 // Keep the owner filter even with RLS so a sign-in change cannot redirect an in-flight write.

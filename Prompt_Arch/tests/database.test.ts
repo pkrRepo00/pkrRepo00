@@ -20,12 +20,12 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       create table auth.users (id uuid primary key, raw_user_meta_data jsonb, email text);
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
       create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-      create table storage.objects(bucket_id text,name text);
+      create table storage.objects(bucket_id text,name text,version text);
       create function storage.foldername(text) returns text[] language sql as $$ select string_to_array($1,'/') $$;
       alter table storage.objects enable row level security;
       grant usage on schema auth,storage to anon,authenticated;
       grant select on storage.objects to anon,authenticated;
-      grant insert,delete on storage.objects to authenticated;
+      grant insert,update,delete on storage.objects to authenticated;
     `)
     const sql = await readFile('supabase/schema.sql', 'utf8')
     const update = await readFile('supabase/migrations/20261226162528_archive_access_and_review.sql', 'utf8')
@@ -47,9 +47,27 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       'supabase/migrations/20261231034729_prompt_arch_author_withdrawal.sql',
       'utf8',
     )
+    const quotas = await readFile('supabase/migrations/20261231035005_prompt_arch_daily_quotas.sql', 'utf8')
+    const reportsMigration = await readFile(
+      'supabase/migrations/20261231040107_prompt_arch_reports.sql',
+      'utf8',
+    )
+    const defaults = await readFile(
+      'supabase/migrations/20261231040739_prompt_arch_publication_defaults.sql',
+      'utf8',
+    )
     assert.ok(
       sql.endsWith(
-        update.split('begin;\n')[1] + personal + permissions + own + search + metrics + withdrawal,
+        update.split('begin;\n')[1] +
+          personal +
+          permissions +
+          own +
+          search +
+          metrics +
+          withdrawal +
+          quotas +
+          reportsMigration +
+          defaults,
       ),
     )
     await db.exec(sql)
@@ -64,6 +82,9 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     await db.exec(search)
     await db.exec(metrics)
     await db.exec(withdrawal)
+    await db.exec(quotas)
+    await db.exec(reportsMigration)
+    await db.exec(defaults)
     await db.exec(`
       insert into auth.users (id,email) values ('${owner}','user@example.org'),('${admin}','admin@example.org'),('${other}','other@example.org');
       update public.profiles set role='admin' where id='${admin}';
@@ -192,9 +213,9 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       { title: 'New' },
     ])
     await db.exec(`reset role;
-      insert into prompts(title,content,prompt_type,tags,model_name,created_at) values
-        ('Archive original','A 50% crop','Image',array['forest'],'Acorn','2020-01-01');
-      insert into prompts(title,content) select 'Sample '||n, 'unrelated' from generate_series(1,55) n;`)
+      insert into prompts(title,content,prompt_type,tags,model_name,created_at,status) values
+        ('Archive original','A 50% crop','Image',array['forest'],'Acorn','2020-01-01','published');
+      insert into prompts(title,content,status) select 'Sample '||n, 'unrelated', 'published' from generate_series(1,55) n;`)
     await login()
     assert.deepEqual(
       await rows("select title from search_prompt_archive('Acorn FOREST 50%','Image','all') limit 50"),
@@ -288,6 +309,176 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     assert.equal((await rows('select * from personal_libraries')).length, 1)
     await login()
     assert.deepEqual(await rows("select title from public.community_prompts where title='New'"), [])
+
+    // Usage persists after withdrawal/deletion. Counters are private and cannot be reset by clients.
+    await login(owner)
+    await assert.rejects(rows('select * from private.prompt_arch_daily_usage'), /permission denied/)
+    await assert.rejects(
+      rows("select private.charge_prompt_arch_quota(auth.uid(),'community_submission')"),
+      /permission denied/,
+    )
+    await rows(
+      `insert into public.community_prompts(title,content,created_by) select 'Quota '||n,'body','${owner}' from generate_series(1,8) n`,
+    )
+    const extra = `insert into public.community_prompts(title,content,created_by) values ('Extra','body','${owner}')`
+    await assert.rejects(rows(extra), /Daily community submission limit reached/)
+    await rows("delete from public.community_prompts where title='Quota 1'")
+    await assert.rejects(rows(extra), /Daily community submission limit reached/)
+    await rows(
+      `insert into storage.objects(bucket_id,name) select 'prompt-previews','${owner}/quota-'||n||'.webp' from generate_series(1,19) n`,
+    )
+    const morePublic = `insert into storage.objects(bucket_id,name) values ('prompt-previews','${owner}/extra.webp')`
+    await assert.rejects(rows(morePublic), /Daily public preview upload limit reached/)
+    await rows(`delete from storage.objects where name='${owner}/quota-1.webp'`)
+    await assert.rejects(rows(morePublic), /Daily public preview upload limit reached/)
+    await rows(
+      `insert into storage.objects(bucket_id,name) select 'personal-previews','${owner}/private-'||n from generate_series(1,99) n`,
+    )
+    await assert.rejects(
+      rows(`update storage.objects set version='new' where name='${owner}/private-1'`),
+      /Daily private preview upload limit reached/,
+    )
+    await assert.rejects(
+      rows(`insert into storage.objects(bucket_id,name) values ('personal-previews','${owner}/extra')`),
+      /Daily private preview upload limit reached/,
+    )
+
+    // The real Storage commit can use an elevated role; enforcement is not dependent on its JWT.
+    await db.exec("reset role;set request.jwt.claim.sub=''")
+    await assert.rejects(rows(morePublic), /Daily public preview upload limit reached/)
+    await login(other)
+    await rows(
+      `insert into public.community_prompts(title,content,created_by) values ('Another user','body','${other}')`,
+    )
+    await rows(`insert into storage.objects(bucket_id,name) values ('prompt-previews','${other}/one.webp')`)
+    await login(admin)
+    await rows(
+      `insert into storage.objects(bucket_id,name) select 'prompt-previews','${admin}/quota-'||n from generate_series(1,100) n`,
+    )
+    await assert.rejects(
+      rows(`insert into storage.objects(bucket_id,name) values ('prompt-previews','${admin}/extra')`),
+      /Daily public preview upload limit reached/,
+    )
+    await db.exec("reset role;set request.jwt.claim.sub=''")
+    // Simulate UTC rollover without changing clocks or user data outside the isolated fixture.
+    await rows(`update private.prompt_arch_daily_usage set day=day-1 where user_id='${owner}'`)
+    await login(owner)
+    await rows(extra)
+    await rows(morePublic)
+
+    // Reporting only targets published rows, with identity assigned server-side.
+    const curatedReport = '00000000-0000-4000-abcd-000000000010'
+    const communityReport = '00000000-0000-4000-abcd-000000000011'
+    await db.exec(`reset role;set request.jwt.claim.sub='${admin}';
+      insert into public.prompts(id,title,content,status,created_by) values ('${curatedReport}','Report curated','body','published','${admin}');
+      insert into public.community_prompts(id,title,content,status,created_by) values ('${communityReport}','Report member','body','published','${owner}');
+      insert into public.prompts(title,content,status,created_by) select 'Quota report '||n,'body','published','${admin}' from generate_series(1,9) n;`)
+    const reportCurated = `insert into public.prompt_reports(source,prompt_id,reason,details) values ('prompts','${curatedReport}','spam','Fixture')`
+    const reportCommunity = `insert into public.prompt_reports(source,prompt_id,reason) values ('community_prompts','${communityReport}','privacy')`
+    await login()
+    await assert.rejects(rows(reportCurated), /permission denied/)
+    await login(owner)
+    await rows(reportCurated)
+    await rows(reportCommunity)
+    await assert.rejects(rows(reportCurated), /duplicate key/)
+    await assert.rejects(
+      rows(
+        `insert into public.prompt_reports(source,prompt_id,reason,reporter_id) values ('prompts','${curatedReport}','other','${other}')`,
+      ),
+      /permission denied/,
+    )
+    await assert.rejects(
+      rows(`insert into public.prompt_reports(source,prompt_id,reason) values ('prompts','${sid}','other')`),
+      /row-level security/,
+    )
+    await assert.rejects(
+      rows(
+        "insert into public.prompt_reports(source,prompt_id,reason) select 'community_prompts',id,'spam' from public.community_prompts where title='Extra'",
+      ),
+      /row-level security/,
+    )
+    assert.deepEqual(await rows('select id from public.prompt_reports'), [])
+    await assert.rejects(
+      rows(`select public.review_prompt_report('${sid}','unpublish')`),
+      /Admin report review required/,
+    )
+    assert.deepEqual(await rows("update public.prompt_reports set status='resolved' returning id"), [])
+    await rows(
+      "insert into public.prompt_reports(source,prompt_id,reason) select 'prompts',id,'other' from public.prompts where title like 'Quota report %' order by title limit 8",
+    )
+    await assert.rejects(
+      rows(
+        "insert into public.prompt_reports(source,prompt_id,reason) select 'prompts',id,'other' from public.prompts where title='Quota report 9'",
+      ),
+      /Daily report limit reached/,
+    )
+    await login(other)
+    await rows(reportCurated)
+    await rows(reportCommunity)
+    await login(admin)
+    await assert.rejects(rows('select reporter_id from public.prompt_reports'), /permission denied/)
+    const curatedRows = (await rows(
+      `select id from public.prompt_reports where prompt_id='${curatedReport}' and status='open'`,
+    )) as { id: string }[]
+    assert.equal(curatedRows.length, 2)
+    await rows(`select public.review_prompt_report('${curatedRows[0].id}','unpublish')`)
+    assert.deepEqual(await rows(`select status from public.prompts where id='${curatedReport}'`), [
+      { status: 'archived' },
+    ])
+    assert.equal(
+      (
+        await rows(
+          `select id from public.prompt_reports where prompt_id='${curatedReport}' and status='resolved'`,
+        )
+      ).length,
+      2,
+    )
+    await assert.rejects(
+      rows(`select public.review_prompt_report('${curatedRows[0].id}','unpublish')`),
+      /already reviewed/,
+    )
+    const communityRows = (await rows(
+      `select id from public.prompt_reports where prompt_id='${communityReport}' and status='open'`,
+    )) as { id: string }[]
+    await rows(`select public.review_prompt_report('${communityRows[0].id}','dismiss')`)
+    assert.deepEqual(
+      await rows(`select status from public.community_prompts where id='${communityReport}'`),
+      [{ status: 'published' }],
+    )
+    await rows(`select public.review_prompt_report('${communityRows[1].id}','unpublish')`)
+    assert.deepEqual(
+      await rows(`select status from public.community_prompts where id='${communityReport}'`),
+      [{ status: 'hidden' }],
+    )
+    await login()
+    assert.deepEqual(
+      await rows(`select title from public.community_prompts where id='${communityReport}'`),
+      [],
+    )
+    await assert.rejects(rows('select id from public.prompt_reports'), /permission denied/)
+
+    // An omitted publication status must never become public, even for administrators.
+    await login(admin)
+    await rows(
+      `insert into public.prompts(title,content,created_by) values ('Implicit curated','body','${admin}')`,
+    )
+    await rows(
+      `insert into public.community_prompts(title,content,created_by) values ('Implicit community','body','${admin}')`,
+    )
+    assert.deepEqual(await rows("select status from public.prompts where title='Implicit curated'"), [
+      { status: 'draft' },
+    ])
+    assert.deepEqual(
+      await rows("select status from public.community_prompts where title='Implicit community'"),
+      [{ status: 'pending' }],
+    )
+    await login()
+    assert.deepEqual(await rows("select title from public.prompts where title='Implicit curated'"), [])
+    assert.deepEqual(
+      await rows("select title from public.community_prompts where title='Implicit community'"),
+      [],
+    )
+    assert.deepEqual(await rows("select title from public.search_prompt_archive('Implicit','','all')"), [])
   } finally {
     await db.close()
   }

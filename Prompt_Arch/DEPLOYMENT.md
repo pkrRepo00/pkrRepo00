@@ -1,6 +1,6 @@
 # Prompt Arch release guide
 
-The web app builds to static assets for Vercel. Supabase hosts authentication, database policies and media. There is no Vercel function or server secret in this project. Guest libraries and bundled prompts work without Supabase. Account libraries and the live archive require an active, configured Supabase project.
+The web app builds to static assets for Vercel. Supabase hosts authentication, database policies and media. A Vercel Node function serves public prompt metadata, preview images, robots.txt and a sitemap. It uses the same browser publishable key, never a privileged secret. Preview deployments must supply an isolated project configuration; discovery fails closed without one. Guest libraries and bundled prompts work without Supabase. Account libraries and the live archive require an active, configured Supabase project.
 
 ## 1. Choose the backend
 
@@ -32,12 +32,21 @@ Check your project reference and database backups before applying SQL. Test firs
 7. [Published archive search](supabase/migrations/20261227064029_published_archive_search.sql)
 8. [Performance counts and admin report](supabase/migrations/20261228050639_aggregate_prompt_arch_vitals.sql)
 9. [Reference-safe author withdrawal](supabase/migrations/20261231034729_prompt_arch_author_withdrawal.sql)
+10. [Daily submission and preview quotas](supabase/migrations/20261231035005_prompt_arch_daily_quotas.sql)
+11. [Public reports and admin review](supabase/migrations/20261231040107_prompt_arch_reports.sql)
+12. [Fail-closed publication defaults](supabase/migrations/20261231040739_prompt_arch_publication_defaults.sql). Future curated entries default to draft and member entries to pending. Explicit publishing remains unchanged; this does not update existing rows.
 
 The author history migration is additive and applies once. The policy grants authors read access to their own Community submissions. It changes no statuses, moderation grants or private library permissions.
 
 The first two historical files share a date prefix. Use their individual SQL files in the order above if the project lacks a Supabase CLI migration baseline. Do not rerun the older community policies over the latest update.
 
 The archive upgrade disables new writes to the legacy suggestions table and old public upload bucket. It keeps existing public media URLs. Coordinate it with the client rollout since older clients cannot upload to the new bucket. The PostgreSQL tests run the fresh schema, the historical updates, then the remaining upgrades in sequence.
+
+### Public discovery
+
+The Vite frontend is unchanged in hosting architecture. [Vercel Functions](https://vercel.com/docs/functions/quickstart) route public /p/ and /p-image/ URLs plus sitemap.xml and robots.txt to a single Node handler. The built dist/index.html is included with the function. Only explicitly published curated/community rows and bundled examples are eligible; there are no authenticated lookups or account identifiers in the metadata. Public responses use no-store and unpublished URLs return 404, while provider failures return 503. Preview deployments emit noindex and no sitemap. Configure PROMPT_ARCH_PUBLIC_ORIGIN to an exact HTTPS origin if the production hostname changes (default: https://prompt-arch-orpin.vercel.app). Configure both VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in preview to a separate staging project.
+
+Before deploying, verify actual function bundling and rewrites in a staging deployment: GET and HEAD a public page, inspect its title/description/OG URL and image, then unpublish a disposable fixture and confirm the page and image endpoint return 404 and sitemap no longer lists it. Test old query-string links too. The function doesn't change the security headers.
 
 ### Authentication and roles
 
@@ -78,6 +87,14 @@ Each account owns one row in `public.personal_libraries`, tied to the Auth user 
 
 Private attachments use the `personal-previews` bucket under the account's UUID. The app downloads them with the user's session. Sharing creates a separate record and requires a new file selection. Interrupted writes may leave unused files. Check references before cleanup. When deleting an account, handle its Storage objects first. The account row cascades on deletion of the Auth user.
 
+### Reports
+
+Published database archive entries can be reported by signed-in members. RLS permits insertion only for an explicitly published target and binds reporter identity at the database. No report content is public; the admin queue can select only review fields without reporter identity. Reports are unique per account and target, with an atomic daily quota of 10 per UTC day. The invoker-privilege review RPC either dismisses a report or hides the target and resolves all open reports for it; private copies and preview files are retained. In staging, submit a report as a normal account, verify that normal accounts cannot read or review reports, then review with an administrator. Verify duplicate/pending/private targets fail, the old public link stops resolving after unpublish, and the sitemap no longer lists it.
+
+### Daily quotas
+
+The private usage counter increments successful member submissions and preview metadata writes atomically, separate from row deletion. The UTC-day limits are 10 member submissions, 20 public previews (100 for administrators), and 100 private previews per account. Administrator moderation/curated imports do not count as member submissions. Storage authorization probes roll back, so the Storage trigger also enforces the actual metadata write; replacement or moves that write a new object version/path count as uploads. Do not edit Storage metadata directly. Before release, verify the boundary with real Storage API uploads in a staging project, including parallel uploads, signed uploads, a deletion followed by retry, and failed or interrupted uploads. Retain recent quota counters when doing database cleanup; old days can be purged separately.
+
 ### Moderation and media
 
 - Anonymous users can read published entries. The database binds member submissions to the authenticated author, sets status to pending and restricts preview references to that user's folder. A moderator can publish or hide them. The legacy review function runs with caller privileges and resolves an item in one transaction.
@@ -104,7 +121,7 @@ The application runs at the origin root. Keep the same production origin to reta
 
 The repository workflow `.github/workflows/prompt-arch.yml` runs the same `npm run check` for changes to the app or the workflow. It uses Node 24, installs Chromium and requires read-only repository access. Run the checks once per workspace because Playwright uses a fixed port. Vercel builds independently. Use the workflow result as a required check before merging if your repository has branch protection.
 
-Use a separate Supabase project for Vercel Preview deployments. Configure both public settings together. Check Vercel and Supabase logs for failed releases, provider errors and transfer volume. Keep emails, prompt text, signed preview URLs and authentication values out of diagnostic reports. Review the optional performance reporting policy and keep reporting off unless a visitor opts in.
+Use a separate Supabase project for Vercel Preview deployments. Configure both public settings together. Without staging settings, a preview runs in local-library-only mode and blocks backend requests; an explicitly configured production URL is also blocked in preview. The branch-only VITE_PROMPT_ARCH_OFFLINE=true setting forces this mode. Preview pages are noindex. Check Vercel and Supabase logs for failed releases, provider errors and transfer volume. Keep emails, prompt text, signed preview URLs and authentication values out of diagnostic reports. Review the optional performance reporting policy and keep reporting off unless a visitor opts in.
 
 ## 4. Live release checks
 

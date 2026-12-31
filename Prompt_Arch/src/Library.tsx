@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   List,
   LogIn,
+  LockKeyhole,
   Menu,
   Moon,
   PanelLeft,
@@ -186,10 +187,21 @@ type TopProps = {
   search: (s: string) => void
   sidebar: () => void
   create: () => void
+  createPublic: () => void
   sidebarOpen: boolean
   cloud: boolean
 }
-export function Topbar({ theme, toggleTheme, query, search, sidebar, create, sidebarOpen, cloud }: TopProps) {
+export function Topbar({
+  theme,
+  toggleTheme,
+  query,
+  search,
+  sidebar,
+  create,
+  createPublic,
+  sidebarOpen,
+  cloud,
+}: TopProps) {
   const [mobileSearch, setMobileSearch] = useState(false)
   useEffect(() => {
     if (mobileSearch) document.getElementById('find')?.focus()
@@ -255,10 +267,32 @@ export function Topbar({ theme, toggleTheme, query, search, sidebar, create, sid
       >
         {theme === 'light' ? <Moon /> : <Sun />}
       </button>
-      <button className="primary create" aria-label={cloud ? 'Share prompt' : 'New prompt'} onClick={create}>
-        <Plus />
-        <span>{cloud ? 'Share prompt' : 'New prompt'}</span>
-      </button>
+      {cloud ? (
+        <Popover
+          className="primary create"
+          label="New prompt options"
+          button={
+            <>
+              <Plus />
+              <span>New prompt</span>
+            </>
+          }
+        >
+          <button onClick={create}>
+            <LockKeyhole />
+            Private prompt
+          </button>
+          <button onClick={createPublic}>
+            <Globe2 />
+            Share publicly
+          </button>
+        </Popover>
+      ) : (
+        <button className="primary create" aria-label="New prompt" onClick={create}>
+          <Plus />
+          <span>New prompt</span>
+        </button>
+      )}
     </div>
   )
 }
