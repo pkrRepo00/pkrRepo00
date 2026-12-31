@@ -119,6 +119,117 @@ test('admin reviews pending submissions and publishes to curated archive', async
   await expect(p.getByRole('dialog')).toHaveCount(0)
   expect(writes[1]).toMatchObject({ status: 'published', title: 'New curated prompt' })
 })
+test('administrators unpublish database publications with confirmation and old links stop opening', async ({
+  page: p,
+  browser,
+}) => {
+  await mock(p, true)
+  const publications = {
+    prompts: { ...entry, id, title: 'Curated publication', status: 'published' },
+    community_prompts: {
+      ...entry,
+      id: '00000000-0000-4000-abcd-000000000002',
+      title: 'Community publication',
+      status: 'published',
+    },
+  }
+  const writes: string[] = []
+  let fail = false
+  async function archive(page: Page) {
+    await page.route(/https:\/\/[^/]+\.supabase\.co\/rest\/v1\/(prompts|community_prompts)\?/, (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const table = url.pathname.split('/').at(-1) as keyof typeof publications
+      const record = publications[table]
+      if (request.method() === 'GET') {
+        expect(url.searchParams.get('status')).toBe('eq.published')
+        return route.fulfill({ json: record.status === 'published' ? [record] : [] })
+      }
+      expect(request.method()).toBe('PATCH')
+      expect(url.searchParams.get('id')).toBe('eq.' + record.id)
+      expect(url.searchParams.get('status')).toBe('eq.published')
+      expect(url.searchParams.get('select')).toBe('id')
+      const status = table === 'prompts' ? 'archived' : 'hidden'
+      expect(request.postDataJSON()).toEqual({ status, updated_at: expect.any(String) })
+      writes.push(table)
+      if (fail) return route.fulfill({ status: 403, json: { message: 'Denied' } })
+      record.status = status
+      return route.fulfill({ json: { id: record.id } })
+    })
+  }
+  await archive(p)
+  await p.goto('/')
+  await login(p)
+  await button(p, 'Community').click()
+  await button(p, 'Actions for Photorealistic image').click()
+  await expect(button(p, 'Unpublish')).toHaveCount(0)
+  await p.keyboard.press('Escape')
+
+  await button(p, 'Actions for Curated publication').click()
+  await button(p, 'Unpublish').click()
+  await expect(p.getByRole('dialog')).toContainText('private copies will not change')
+  await button(p, 'Cancel').click()
+  expect(writes).toEqual([])
+  await expect(button(p, 'Curated publication')).toBeVisible()
+
+  await button(p, 'Actions for Curated publication').click()
+  await button(p, 'Unpublish').click()
+  fail = true
+  await button(p, 'Unpublish').click()
+  await expect(p.getByRole('alert')).toContainText('Could not unpublish')
+  fail = false
+  await button(p, 'Unpublish').click()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  await expect(button(p, 'Curated publication')).toHaveCount(0)
+
+  await button(p, 'Community uploads').click()
+  await button(p, 'Actions for Community publication').click()
+  await button(p, 'Unpublish').click()
+  await button(p, 'Unpublish').click()
+  await expect(p.getByRole('dialog')).toHaveCount(0)
+  await expect(button(p, 'Community publication')).toHaveCount(0)
+  expect(writes).toEqual(['prompts', 'prompts', 'community_prompts'])
+  expect(publications.prompts.status).toBe('archived')
+  expect(publications.community_prompts.status).toBe('hidden')
+
+  const guest = await browser.newPage()
+  await mock(guest)
+  await archive(guest)
+  for (const [feed, record] of [
+    ['curated', publications.prompts],
+    ['member', publications.community_prompts],
+  ] as const) {
+    for (const page of [p, guest]) {
+      await page.goto('/?prompt=' + feed + '.' + record.id)
+      await expect(page.getByRole('dialog')).toContainText('no longer public')
+    }
+  }
+  await guest.close()
+})
+
+test('guests and members cannot unpublish published prompts', async ({ page: p }) => {
+  const writes = await mock(p)
+  await p.route('https://*.supabase.co/rest/v1/prompts?**', (r) =>
+    r.fulfill({ json: [{ ...entry, id, title: 'Curated publication', status: 'published' }] }),
+  )
+  await p.route('https://*.supabase.co/rest/v1/community_prompts?**', (r) =>
+    r.fulfill({ json: [{ ...entry, id, title: 'Community publication', status: 'published' }] }),
+  )
+  await p.goto('/')
+  for (const signedIn of [false, true]) {
+    if (signedIn) await login(p)
+    await button(p, 'Community').click()
+    await button(p, 'Actions for Curated publication').click()
+    await expect(button(p, 'Unpublish')).toHaveCount(0)
+    await p.keyboard.press('Escape')
+    await button(p, 'Community uploads').click()
+    await button(p, 'Actions for Community publication').click()
+    await expect(button(p, 'Unpublish')).toHaveCount(0)
+    await p.keyboard.press('Escape')
+  }
+  expect(writes).toEqual([])
+})
+
 test('community failure and retry do not block offline library', async ({ page: p }) => {
   await p.route('https://*.supabase.co/**', (r) =>
     r.fulfill({ status: 400, json: { message: 'Unavailable' } }),

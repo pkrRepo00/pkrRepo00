@@ -279,6 +279,36 @@ export async function moderate(item: PublicPrompt, approve: boolean) {
   if (error) throw Error('Review failed. Refresh the queue and check your permissions.')
 }
 
+// Bundled examples have named IDs, not rows in either public archive table.
+export function canUnpublish(
+  item: PublicPrompt,
+): item is PublicPrompt & { source: 'prompts' | 'community_prompts' } {
+  return (
+    item.status === 'published' &&
+    (item.source === 'prompts' || item.source === 'community_prompts') &&
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(item.id)
+  )
+}
+
+export async function unpublish(item: PublicPrompt, account: Account | null) {
+  if (!account?.admin || !canUnpublish(item))
+    throw Error('Only administrators can unpublish a published archive entry.')
+  // Existing database policies enforce the admin role independently of this UI guard.
+  // Keep the publication filter so a stale action cannot change a record already hidden.
+  const { data, error } = await client()
+    .from(item.source)
+    .update({
+      status: item.source === 'prompts' ? 'archived' : 'hidden',
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', item.id)
+    .eq('status', 'published')
+    .select('id')
+    .single()
+  if (error || data?.id !== item.id)
+    throw Error('Could not unpublish this prompt. Refresh the archive and check your permissions.')
+}
+
 // Keep the owner filter even with RLS so a sign-in change cannot redirect an in-flight write.
 export async function readPersonal(owner: string) {
   const { data, error } = await client()

@@ -216,6 +216,43 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     await login(admin)
     assert.deepEqual(await rows(report), [{ metric: 'LCP', good: 2, needs_improvement: 1, poor: 0 }])
     await assert.rejects(rows('update prompt_metrics.daily set samples=999'), /permission denied/)
+
+    // Takedown uses the existing status-only permissions; owners cannot moderate even their own published row.
+    const archiveCurated =
+      "update public.prompts set status='archived', updated_at=now() where title='Curated' and status='published' returning title"
+    const hideCommunity =
+      "update public.community_prompts set status='hidden', updated_at=now() where title='New' and status='published' returning title"
+    for (const account of [owner, other]) {
+      await login(account)
+      assert.deepEqual(await rows(archiveCurated), [])
+      assert.deepEqual(await rows(hideCommunity), [])
+    }
+    await login(admin)
+    assert.deepEqual(await rows(archiveCurated), [{ title: 'Curated' }])
+    assert.deepEqual(await rows(hideCommunity), [{ title: 'New' }])
+    // Stale or repeated actions must not touch an already unpublished record.
+    assert.deepEqual(await rows(archiveCurated), [])
+    assert.deepEqual(await rows(hideCommunity), [])
+    assert.deepEqual(await rows("select status, content from public.prompts where title='Curated'"), [
+      { status: 'archived', content: 'b' },
+    ])
+    assert.deepEqual(await rows("select status, content from public.community_prompts where title='New'"), [
+      { status: 'hidden', content: 'post' },
+    ])
+    assert.equal((await rows("select * from storage.objects where bucket_id='prompt-previews'")).length, 1)
+    for (const account of ['', other]) {
+      await login(account)
+      assert.deepEqual(await rows("select title from public.prompts where title='Curated'"), [])
+      assert.deepEqual(await rows("select title from public.community_prompts where title='New'"), [])
+      assert.deepEqual(await rows("select title from public.search_prompt_archive('Curated','','all')"), [])
+      assert.deepEqual(await rows("select title from public.search_prompt_archive('New','','all')"), [])
+      assert.deepEqual(await rows("select * from storage.objects where bucket_id='prompt-previews'"), [])
+    }
+    await login(owner)
+    assert.deepEqual(await rows("select status from public.community_prompts where title='New'"), [
+      { status: 'hidden' },
+    ])
+    assert.equal((await rows('select * from personal_libraries')).length, 1)
   } finally {
     await db.close()
   }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { BookmarkPlus, RefreshCw, View, Clock3, Globe2, EyeOff } from 'lucide-react'
 import { Library } from './Library'
-import { browse, searchArchive, pageSize, moderate, type Account } from './cloud'
+import { browse, searchArchive, pageSize, moderate, canUnpublish, unpublish, type Account } from './cloud'
 import { type Feed, type PublicPrompt } from './model'
 import { builtIn } from './templates'
 import { Confirm } from './dialogs'
@@ -57,6 +57,7 @@ export default function Community({
   const [error, setError] = useState('')
   const [more, setMore] = useState(false)
   const [review, setReview] = useState<{ p: PublicPrompt; approve: boolean }>()
+  const [publication, setPublication] = useState<PublicPrompt>()
   const [reload, setReload] = useState(0)
   const [offset, setOffset] = useState(0)
   const allowed = feeds.slice(0, account?.admin ? 5 : account ? 3 : 2)
@@ -247,6 +248,12 @@ export default function Community({
                   Save to library
                 </button>
               )}
+              {account?.admin && canUnpublish(p) && (
+                <button className="red" onClick={() => setPublication(p)}>
+                  <EyeOff />
+                  Unpublish
+                </button>
+              )}
             </>
           ),
           extra:
@@ -281,6 +288,30 @@ export default function Community({
         <button className="secondary load" onClick={() => setReload((r) => r + 1)}>
           Retry loading more
         </button>
+      )}
+      {publication && (
+        <Confirm
+          title="Unpublish prompt?"
+          label="Unpublish"
+          danger
+          body={
+            '“' +
+            publication.title +
+            '” will be hidden from the public archive and its prompt link will stop opening. The entry and preview will be retained, and private copies will not change.' +
+            (publication.mediaUrl.includes('/storage/v1/object/public/prompt-media/')
+              ? ' Its legacy public preview URL will remain accessible.'
+              : publication.mediaUrl
+                ? ' Previously issued signed preview URLs may still work until they expire.'
+                : '')
+          }
+          close={() => setPublication(undefined)}
+          action={async () => {
+            await unpublish(publication, account)
+            setPublication(undefined)
+            notice('Prompt unpublished')
+            update()
+          }}
+        />
       )}
       {review && (
         <Confirm
