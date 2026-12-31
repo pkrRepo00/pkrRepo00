@@ -1,0 +1,36 @@
+name: WinMaintain Windows build
+on:
+  push:
+    branches: [ 'winmaintain/v1' ]
+    paths:
+      - 'WinMaintain/**'
+      - '.github/workflows/winmaintain.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: WinMaintain
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Dummy-folder tests (native Windows)
+        run: dotnet run --project tests/WinMaintain.Tests -c Release
+      - name: Publish single-file WinMaintain
+        run: |
+          dotnet publish src/WinMaintain.App -c Release -r win-x64 --self-contained true -o artifacts/win-x64
+          $hash = (Get-FileHash artifacts/win-x64/WinMaintain.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  WinMaintain.exe" | Out-File -Encoding ascii artifacts/win-x64/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinMaintain-win-x64
+          path: WinMaintain/artifacts/win-x64/

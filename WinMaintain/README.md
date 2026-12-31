@@ -1,0 +1,67 @@
+# WinMaintain
+
+A conservative, portable offline Windows 10/11 x64 maintenance utility written in C# (.NET 8) and WPF. It starts in **Preview**. It never installs a service, runs an automatic cleaner, disables security controls or contacts a network service. No third-party cleaner or application NuGet dependencies are used.
+
+## Run
+
+1. Download the single `WinMaintain.exe` from the Windows build artifact or provided release package. Verify its SHA-256 against the accompanying checksum. The executable is not Authenticode-signed; Windows may display an unsigned-app warning. Inspect the source and checksum before deciding whether to run it. No installation or separate .NET installation is required.
+2. Run normally, not as administrator. Click **Scan / Preview**; review file paths, sizes and notes. Select individual allowed files, or explicitly select a reviewed category. Click **Clean selected files** and confirm. Cancellation stops between files, not during an OS repair.
+3. Developer caches and Recycle Bin are off by default. Select them only if you understand the loss of cached downloads or discarded files.
+4. **Administrator tools** opens a separate elevated window, limited to system scope. UAC approval is requested only on opening it; the new window still requires fresh scans and confirmations. If a system restore point cannot be created and verified, system modifications are blocked. The app never alters the restore-point frequency or System Protection settings.
+5. Use **Performance**, **Repair**, and **Log / Report**. Save reports under `%LOCALAPPDATA%\WinMaintain`. The app retains local startup and power-plan rollback journals there. Do not erase those journals before undoing changes.
+
+## Cleanup scope (literal allowlist)
+
+Paths are resolved using Windows known folders, not arbitrary paths supplied by the user. Only current-user standard installations and local fixed NTFS deletion are supported. Redirected, unknown, network, linked, offline, locked and hard-linked files are skipped. A generic temp file cannot be proven disposable just by its name: review stale candidates individually. Never store important files in the temp directory.
+
+| Category | Exact path / behavior |
+|---|---|
+| User temp | `%LOCALAPPDATA%\Temp` top-level .tmp/.temp files older than seven days; recovery-name exclusions |
+| Windows temp | `%WINDIR%\Temp` same restriction, admin |
+| Windows Update | `%WINDIR%\SoftwareDistribution\Download` preview only; Windows Storage settings handle cleanup rather than stopping Windows services |
+| Delivery Optimization | Default location `%WINDIR%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache`; only individual caching File IDs via the built-in Get/Delete-DeliveryOptimizationCache cmdlets without IncludePinnedFiles. Nominal size, not guaranteed reclaim. No raw traversal or bulk-delete cmdlet |
+| Thumbnails | `%LOCALAPPDATA%\Microsoft\Windows\Explorer\thumbcache_*.db` only |
+| Archived WER | `%LOCALAPPDATA%\Microsoft\Windows\WER\ReportArchive` and `%PROGRAMDATA%\Microsoft\Windows\WER\ReportArchive` (system scope). Pending ReportQueue excluded |
+| Dumps | `%LOCALAPPDATA%\CrashDumps\*.dmp`; `%WINDIR%\Minidump\*.dmp`; exact `%WINDIR%\MEMORY.DMP`. May be useful for diagnostics |
+| DirectX | `%LOCALAPPDATA%\D3DSCache` |
+| Chrome | `%LOCALAPPDATA%\Google\Chrome\User Data\{Default,Profile N}\{Cache,Code Cache,GPUCache}` |
+| Edge | `%LOCALAPPDATA%\Microsoft\Edge\User Data\{Default,Profile N}\{Cache,Code Cache,GPUCache}` |
+| Firefox | Standard desktop `%LOCALAPPDATA%\Mozilla\Firefox\Profiles\<profile>\cache2`; store/custom profiles unsupported |
+| Recycle Bin | Windows Shell per fixed drive summary and native confirmation only. Open bin for individual item preview; permanently emptying a drive's bin is explicit and irreversible |
+| pip | `%LOCALAPPDATA%\pip\Cache`, optional |
+| npm | `%LOCALAPPDATA%\npm-cache\_cacache`, optional |
+| NuGet | `%LOCALAPPDATA%\NuGet\v3-cache` HTTP cache only, optional; global packages retained |
+
+Windows Update raw cache deletion is deliberately not implemented because Microsoft's repair instructions require pausing services, which violates the owner's constraints. Use Windows Storage settings. Browser sessions, history, bookmarks, passwords, cookies, Service Worker/website storage and browser profile data are never targets; close the browser before cleaning any of its cache folders. Installed packages, virtual environments, node_modules, NuGet global packages, personal known folders, Prefetch and the component store are not cleanup targets. System .NET extraction directory is excluded. No directory itself is deleted.
+
+## Performance and repair
+
+- Process table samples CPU percentage, working set RAM and read+write I/O throughput. I/O includes non-disk traffic; the **Disk activity** button opens Windows Resource Monitor for actual disk activity. Sort each metric column. Only recognized optional current-user desktop processes with an interactive window, stable identity and verified noncritical status may be closed or force-ended; every other process is read-only. Force-ending may lose unsaved work.
+- Startup: lists current-user and machine Run entries and startup shortcuts; only recognized optional current-user Run apps may be disabled/re-enabled with an exact original-value journal. Shortcuts, unknown, machine and protected entries are read-only; Windows Startup settings handle other entries. No registry cleaning, RunOnce, task or service edits.
+- Power plans: list installed schemes, select with admin and restore point, Undo last change. A conflicting external change is not overwritten.
+- Drive optimization: match exactly one fixed physical device by reported serial and media type; only reliable SATA/ATA/NVMe/SAS SSD or HDD. Unknown, virtual, USB, RAID and Storage Spaces remain unmodified. Recheck type, create restore point, then use `defrag /L` (SSD TRIM) or `defrag /D` (HDD). No general speed or storage-gain guarantee.
+- Repairs: `ipconfig /flushdns`, `sfc /scannow`, `DISM /Online /Cleanup-Image /CheckHealth`, `/ScanHealth`, or `/RestoreHealth /LimitAccess /Source:<matching-local-Windows-folder> /NoRestart`. DISM Online means the installed Windows image; restore requires a local matching source with WinSxS, and LimitAccess prevents Windows Update repair downloads. Missing files or mismatched source may cause failure. No forced reboot. OS repair output and exit code are logged.
+- Repair/drive commands cannot safely be interrupted by the app. Cancel is for the scanner and per-file cleanup. Restore points do not back up personal files and cannot reverse all cleanup, defrag/TRIM or repairs.
+
+## Build and test
+
+Use the official .NET 8 SDK on Windows x64 (developer build can fetch Microsoft reference/runtime packs; the installed app does not need internet). No third-party application packages. Run:
+```powershell
+dotnet restore WinMaintain.sln
+dotnet run --project tests/WinMaintain.Tests -c Release
+dotnet publish src/WinMaintain.App -c Release -r win-x64 --self-contained true -o artifacts/win-x64
+Get-FileHash artifacts/win-x64/WinMaintain.exe -Algorithm SHA256
+```
+Or run `build.ps1` from a PowerShell session. Publish uses PublishSingleFile, IncludeNativeLibrariesForSelfExtract, compression and no trimming. Microsoft .NET may extract native runtime DLLs under %TEMP%\.net during execution; there is still just one distributed executable. Build for win-x64, not native Arm64 or 32-bit Windows.
+
+See [SECURITY.md](SECURITY.md) and [TESTING.md](TESTING.md). All destructive automated tests operate only on freshly generated dummy folders, never on actual Windows caches, registry settings, user files or real disks.
+
+### Official references
+
+- [Single-file .NET deployment](https://learn.microsoft.com/en-us/dotnet/core/deploying/single-file/)
+- [Windows reparse points](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-points)
+- [Windows restore points](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/checkpoint-computer)
+- [Delivery Optimization deletion](https://learn.microsoft.com/en-us/powershell/module/deliveryoptimization/delete-deliveryoptimizationcache)
+- [Windows defrag and TRIM](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/defrag)
+- [DISM local source and LimitAccess](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism-operating-system-package-servicing-command-line-options)
+- [Windows Run keys](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)

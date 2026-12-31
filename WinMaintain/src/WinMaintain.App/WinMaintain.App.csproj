@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
+<OutputType>WinExe</OutputType><TargetFramework>net8.0-windows</TargetFramework><UseWPF>true</UseWPF><EnableWindowsTargeting>true</EnableWindowsTargeting>
+<RuntimeIdentifier>win-x64</RuntimeIdentifier><SelfContained>true</SelfContained><PublishSingleFile>true</PublishSingleFile><IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract><EnableCompressionInSingleFile>true</EnableCompressionInSingleFile><PublishTrimmed>false</PublishTrimmed><CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory><DebugType>embedded</DebugType><DebugSymbols>false</DebugSymbols><ApplicationManifest>app.manifest</ApplicationManifest><AssemblyName>WinMaintain</AssemblyName>
+</PropertyGroup><ItemGroup><ProjectReference Include="../WinMaintain.Core/WinMaintain.Core.csproj"/><ProjectReference Include="../WinMaintain.Windows/WinMaintain.Windows.csproj"/></ItemGroup></Project>

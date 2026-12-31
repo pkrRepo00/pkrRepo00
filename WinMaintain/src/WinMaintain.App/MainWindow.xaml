@@ -1,0 +1,67 @@
+<Window x:Class="WinMaintain.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WinMaintain | Safe Windows maintenance" Width="1120" Height="790" MinWidth="880" MinHeight="620" Background="#EFF4F6" FontFamily="Segoe UI" FontSize="13" WindowStartupLocation="CenterScreen">
+ <Grid Margin="22"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Border Background="#183847" CornerRadius="10" Padding="18" Margin="0,0,0,14">
+   <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <StackPanel><TextBlock Foreground="#9DD9D5" FontSize="11" FontWeight="Bold" Text="OFFLINE  /  WINDOWS MAINTENANCE"/><TextBlock Foreground="White" FontSize="28" FontWeight="Bold" Text="WinMaintain"/><TextBlock Foreground="#DBECF0" x:Name="ModeText" Text="PREVIEW MODE · No automatic deletion"/></StackPanel>
+    <Button Grid.Column="1" x:Name="AdminButton" Content="Administrator tools" Click="Admin_Click" VerticalAlignment="Center" Margin="12,0,0,0" AutomationProperties.HelpText="Opens a separate elevated window for system actions only"/>
+   </Grid>
+  </Border>
+  <TabControl x:Name="Tabs" Grid.Row="1" Padding="12" Background="White" BorderBrush="#CFDDE3">
+   <TabItem Header="Cleanup">
+    <Grid Margin="5"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <StackPanel><TextBlock FontSize="21" FontWeight="Bold" Text="Scan, review, then clean"/><TextBlock Foreground="{StaticResource Muted}" Text="Only listed cache files may be selected. Locked, protected, linked and changed files are skipped." Margin="0,4,0,10"/>
+      <WrapPanel><Button Style="{StaticResource Primary}" Content="Scan / Preview" Click="Scan_Click"/><CheckBox x:Name="DevCaches" Content="Include developer caches" ToolTip="pip, npm content cache and NuGet HTTP cache; packages are retained"/><CheckBox x:Name="Bins" Content="Include Recycle Bin" ToolTip="Off by default; permanent deletion requires separate confirmation"/><Button Content="Clear selection" Click="Clear_Click"/><Button Style="{StaticResource Primary}" Content="Clean selected files" Click="Clean_Click"/></WrapPanel>
+      <WrapPanel><ComboBox x:Name="CategoryList" Width="235" SelectionChanged="Category_Changed" AutomationProperties.Name="Filter preview category"/><Button Content="Select shown category" Click="SelectCategory_Click"/></WrapPanel>
+     </StackPanel>
+     <Border Grid.Row="1" Background="#E6F2F1" CornerRadius="5" Padding="9" Margin="0,6,0,8"><TextBlock x:Name="Summary" Text="Ready. Scan to calculate per-file sizes." FontWeight="SemiBold"/></Border>
+     <DataGrid Grid.Row="2" x:Name="FilesGrid" SelectionUnit="FullRow" IsReadOnly="False">
+      <DataGrid.Columns>
+       <DataGridTemplateColumn Header="Select" Width="65"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox IsChecked="{Binding Selected,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanSelect}" Margin="14,0,0,0" AutomationProperties.Name="{Binding Path}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       <DataGridTextColumn Header="Category" Binding="{Binding Category}" IsReadOnly="True" Width="145"/>
+       <DataGridTextColumn Header="Size" Binding="{Binding Size}" SortMemberPath="Bytes" IsReadOnly="True" Width="82"/>
+       <DataGridTextColumn Header="Exact file path" Binding="{Binding Path}" IsReadOnly="True" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding Path}"/><Setter Property="Margin" Value="5"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
+       <DataGridTextColumn Header="Notes" Binding="{Binding Note}" IsReadOnly="True" Width="190"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="5"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
+      </DataGrid.Columns>
+     </DataGrid>
+     <StackPanel Grid.Row="3" Margin="0,12,0,0">
+      <TextBlock FontWeight="SemiBold" Text="Windows-managed cleanup" Margin="0,0,0,5"/>
+      <WrapPanel x:Name="RecyclePanel"><ComboBox x:Name="RecycleList" DisplayMemberPath="Label" Width="280" AutomationProperties.Name="Recycle Bin drive summary"/><Button Content="Open bin for item review" Click="OpenBin_Click"/><Button Content="Empty selected drive bin" Click="EmptyBin_Click"/></WrapPanel>
+      <WrapPanel x:Name="DeliveryPanel"><ComboBox x:Name="DeliveryList" DisplayMemberPath="Id" Width="260" AutomationProperties.Name="Delivery Optimization cached file ID"/><TextBlock x:Name="DeliverySize" Margin="0,7,8,0"/><Button Content="Delete selected DO entry" Click="Delivery_Click"/><Button Content="Windows Storage settings" Click="Storage_Click"/></WrapPanel>
+      <TextBlock Foreground="{StaticResource Muted}" Text="Update downloads use Windows Storage; no services are stopped. Recycle Bin totals are per drive; open the bin to review individual files." FontSize="12"/>
+     </StackPanel>
+    </Grid>
+   </TabItem>
+   <TabItem Header="Performance">
+    <Grid Margin="5"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <StackPanel><TextBlock FontSize="19" FontWeight="Bold" Text="Processes"/><TextBlock Foreground="{StaticResource Muted}" Text="Sample CPU, memory and I/O throughput. I/O includes non-disk traffic; Resource Monitor shows actual disk activity." Margin="0,3,0,6"/><WrapPanel><Button Content="Refresh processes" Click="Processes_Click"/><Button Content="Close selected app" Click="CloseProc_Click"/><Button Content="Force end selected app" Click="EndProc_Click"/><Button Content="Disk activity (Resource Monitor)" Click="Resource_Click"/></WrapPanel></StackPanel>
+     <DataGrid Grid.Row="1" x:Name="ProcessGrid" IsReadOnly="True">
+      <DataGrid.Columns><DataGridTextColumn Header="App" Binding="{Binding Name}" Width="*"/><DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="80"/><DataGridTextColumn Header="CPU" Binding="{Binding CpuText}" SortMemberPath="Cpu" Width="100"/><DataGridTextColumn Header="RAM" Binding="{Binding RamText}" SortMemberPath="Ram" Width="115"/><DataGridTextColumn Header="I/O rate" Binding="{Binding IoText}" SortMemberPath="IoRate" Width="125"/><DataGridCheckBoxColumn Header="End allowed" Binding="{Binding CanEnd}" Width="100"/></DataGrid.Columns>
+     </DataGrid>
+     <StackPanel Grid.Row="2" Margin="0,12,0,4"><TextBlock FontSize="19" FontWeight="Bold" Text="Startup apps"/><TextBlock Foreground="{StaticResource Muted}" Text="Known optional user Run entries can be backed up, disabled and restored. Machine and unknown entries are read-only." Margin="0,3,0,5"/><WrapPanel><Button Content="Refresh startup" Click="Startup_Click"/><Button Content="Disable selected" Click="DisableStartup_Click"/><Button Content="Re-enable selected" Click="EnableStartup_Click"/><Button Content="Windows Startup settings" Click="StartupSettings_Click"/></WrapPanel></StackPanel>
+     <DataGrid Grid.Row="3" x:Name="StartupGrid" IsReadOnly="True">
+      <DataGrid.Columns><DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/><DataGridTextColumn Header="Location" Binding="{Binding Location}" Width="210"/><DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="175"/><DataGridCheckBoxColumn Header="Change allowed" Binding="{Binding CanToggle}" Width="116"/></DataGrid.Columns>
+     </DataGrid>
+     <StackPanel Grid.Row="4" Margin="0,10,0,0">
+      <TextBlock FontWeight="SemiBold" Text="Power plan · reversible"/>
+      <WrapPanel><ComboBox x:Name="PowerList" DisplayMemberPath="Label" Width="315"/><Button Content="Load plans" Click="Plans_Click"/><Button Content="Apply selected" Click="Power_Click"/><Button Content="Undo last change" Click="UndoPower_Click"/></WrapPanel>
+      <TextBlock FontWeight="SemiBold" Text="Drive optimization · confirmed type only"/>
+      <WrapPanel><ComboBox x:Name="DriveList" DisplayMemberPath="Label" Width="250"/><Button Content="Detect drives" Click="Drives_Click"/><Button Content="Optimize selected" Click="Optimize_Click"/><TextBlock Foreground="{StaticResource Muted}" Text="SSD: TRIM / HDD: defrag" Margin="0,8,0,0"/></WrapPanel>
+     </StackPanel>
+    </Grid>
+   </TabItem>
+   <TabItem Header="Repair">
+    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="8">
+     <TextBlock FontSize="23" FontWeight="Bold" Text="Windows repair tools"/>
+     <TextBlock Margin="0,4,0,13" Foreground="{StaticResource Muted}" Text="Windows built-in commands only. Repairs may take a long time. Do not turn off the computer while a repair is running."/>
+     <Border Background="#F2F6F8" CornerRadius="6" Padding="14" Margin="0,0,0,10"><StackPanel><TextBlock FontWeight="Bold" Text="DNS cache"/><TextBlock Text="Flush temporary DNS lookups; does not change DNS server configuration." Margin="0,4,0,8"/><Button Content="Flush DNS" HorizontalAlignment="Left" Click="Dns_Click"/></StackPanel></Border>
+     <Border Background="#F2F6F8" CornerRadius="6" Padding="14" Margin="0,0,0,10"><StackPanel><TextBlock FontWeight="Bold" Text="System File Checker"/><TextBlock Text="Check and repair protected Windows files using Windows' own tool. Restore point required." Margin="0,4,0,8"/><Button Content="Run SFC /scannow" HorizontalAlignment="Left" Click="Sfc_Click"/></StackPanel></Border>
+     <Border Background="#F2F6F8" CornerRadius="6" Padding="14"><StackPanel><TextBlock FontWeight="Bold" Text="DISM component store"/><TextBlock Text="Check health or repair from a matching locally mounted Windows source. Online means the installed OS, not internet access." Margin="0,4,0,8"/><WrapPanel><Button Content="CheckHealth" Click="Check_Click"/><Button Content="ScanHealth" Click="Health_Click"/></WrapPanel><TextBlock FontWeight="SemiBold" Text="Optional local Windows repair folder"/><DockPanel Margin="0,5,0,5"><Button DockPanel.Dock="Right" Content="Browse..." Click="Browse_Click"/><TextBox x:Name="RepairSource" IsReadOnly="True" Padding="7" AutomationProperties.Name="Local repair source"/></DockPanel><Button Content="RestoreHealth (offline source only)" HorizontalAlignment="Left" Click="Restore_Click"/></StackPanel></Border>
+    </StackPanel></ScrollViewer>
+   </TabItem>
+   <TabItem Header="Log / Report">
+    <Grid Margin="5"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><StackPanel><TextBlock FontSize="21" FontWeight="Bold" Text="Local maintenance report"/><TextBlock Foreground="{StaticResource Muted}" Text="Includes disk space, actions, failures and cancellations. Never uploaded." Margin="0,4,0,8"/><WrapPanel><Button Style="{StaticResource Primary}" Content="Save report" Click="Save_Click"/><Button Content="Open report folder" Click="LogFolder_Click"/></WrapPanel></StackPanel><TextBox Grid.Row="1" x:Name="LogText" IsReadOnly="True" FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" TextWrapping="NoWrap" AutomationProperties.Name="Activity log"/></Grid>
+   </TabItem>
+  </TabControl>
+  <Grid Grid.Row="2" Margin="0,12,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="180"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock x:Name="Status" VerticalAlignment="Center" Text="Ready • preview only"/><ProgressBar Grid.Column="1" x:Name="Progress" Height="12" VerticalAlignment="Center" Margin="8,0,12,0"/><Button Grid.Column="2" x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsEnabled="False" Margin="0"/></Grid>
+ </Grid>
+</Window>
