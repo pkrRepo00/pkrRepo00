@@ -325,6 +325,10 @@ test('contributor uploads a fresh private preview without exposing a public medi
   await p.goto('/')
   await login(p)
   await button(p, 'New prompt').click()
+  await p
+    .getByRole('dialog')
+    .getByRole('combobox', { name: 'Prompt type', exact: true })
+    .selectOption('Image')
   await p.getByLabel('Title', { exact: true }).fill('Mediterranean Minimalism')
   await p.getByPlaceholder('Write your prompt').fill('A beautiful arch')
   await button(p, 'Save prompt').click()
@@ -457,6 +461,10 @@ test('Google callback opens My library and private previews survive a reload wit
   await expect(button(p, user.email + ' My account')).toBeVisible()
   await expect(button(p, 'Browse public prompts')).toBeVisible()
   await button(p, 'New prompt').click()
+  await p
+    .getByRole('dialog')
+    .getByRole('combobox', { name: 'Prompt type', exact: true })
+    .selectOption('Image')
   await p.getByLabel('Title', { exact: true }).fill('Private leaf')
   await p.getByPlaceholder('Write your prompt').fill('A close-up photo')
   await p.getByText('Cover image or video').click()

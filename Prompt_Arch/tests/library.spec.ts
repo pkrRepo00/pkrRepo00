@@ -117,6 +117,10 @@ test('new templates, discard confirmation and full storage errors', async ({ pag
   await p.goto('/')
   await p.waitForSelector('article')
   await p.keyboard.press('n')
+  await p
+    .getByRole('dialog')
+    .getByRole('combobox', { name: 'Prompt type', exact: true })
+    .selectOption('Image')
   await p.getByLabel('Start from a template').selectOption('photo')
   await expect(p.getByPlaceholder('Write your prompt')).toHaveValue(/{{subject}}/)
   await p.getByLabel('Title', { exact: true }).fill('Photo')
@@ -289,4 +293,54 @@ test('unsaved edits guard navigation and only an explicit discard clears a draft
   await expect(title).toHaveValue('Keep this')
   await button(p, 'Discard').click()
   await expect.poll(guarded).toBe(false)
+})
+
+test('prompt editor only shows generation and media controls for visual prompts', async ({ page: p }) => {
+  await p.setViewportSize({ width: 393, height: 851 })
+  await p.goto('/')
+  await button(p, 'New prompt').click()
+  const dialog = p.getByRole('dialog')
+  const type = dialog.getByRole('combobox', { name: 'Prompt type', exact: true })
+  const visualOptions = [
+    'Model & generation settings',
+    'Cover image or video',
+    'Aspect ratio',
+    'Negative prompt',
+  ]
+  for (const kind of ['Text', 'Code', 'Audio', 'Workflow', 'Research']) {
+    await type.selectOption(kind)
+    for (const option of visualOptions) await expect(dialog.getByText(option, { exact: true })).toHaveCount(0)
+    await expect(dialog.getByLabel('Model / tool')).toBeVisible()
+    await expect(dialog.getByLabel('Start from a template')).toHaveCount(0)
+  }
+  await type.selectOption('Image')
+  await expect(dialog.getByLabel('Aspect ratio')).toBeVisible()
+  await expect(dialog.getByLabel('Negative prompt')).toBeVisible()
+  await expect(dialog.getByLabel('Duration', { exact: true })).toHaveCount(0)
+  await expect(dialog.getByLabel('Frame rate')).toHaveCount(0)
+  await expect(dialog.getByText('Cover image or video', { exact: true })).toBeVisible()
+  await dialog.getByLabel('Aspect ratio').fill('3:2')
+  await type.selectOption('Video')
+  await expect(dialog.getByLabel('Duration', { exact: true })).toBeVisible()
+  await expect(dialog.getByLabel('Frame rate')).toBeVisible()
+  await dialog.getByLabel('Frame rate').fill('30')
+  await type.selectOption('Image-to-Video')
+  await expect(dialog.getByLabel('Frame rate')).toHaveValue('30')
+  await type.selectOption('Code')
+  await expect(dialog.getByLabel('Aspect ratio')).toHaveCount(0)
+  await type.selectOption('Image')
+  await expect(dialog.getByLabel('Aspect ratio')).toHaveValue('3:2')
+  await type.selectOption('Code')
+  await dialog.getByLabel('Title', { exact: true }).fill('Code draft')
+  await dialog.getByPlaceholder('Write your prompt').fill('Write a Python function')
+  await dialog.getByLabel('Model / tool').fill('Code model')
+  await button(p, 'Save prompt').click()
+  await expect(button(p, 'Code draft')).toBeVisible()
+  await button(p, 'Actions for Code draft').click()
+  await button(p, 'Edit').click()
+  await expect(type).toHaveValue('Code')
+  await expect(dialog.getByLabel('Model / tool')).toHaveValue('Code model')
+  await expect(dialog.getByLabel('Aspect ratio')).toHaveCount(0)
+  await type.selectOption('Image')
+  await expect(dialog.getByLabel('Aspect ratio')).toHaveValue('3:2')
 })

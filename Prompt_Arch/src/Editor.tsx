@@ -56,6 +56,9 @@ export default function Editor({ personal, item, mode, categories, close, save }
   const cloud = mode === 'submit' || mode === 'publish'
   const video = p.promptType.includes('Video')
   const visual = video || p.promptType === 'Image'
+  const availableTemplates = Object.entries(templateLabels).filter(
+    ([key]) => templates[key]?.type === p.promptType,
+  )
   const dirty = Boolean(
     file ||
     newCategory ||
@@ -149,45 +152,57 @@ export default function Editor({ personal, item, mode, categories, close, save }
           <div className="split">
             <label>
               Prompt type
-              <select value={p.promptType} onChange={(e) => set({ ...p, promptType: e.target.value })}>
+              <select
+                value={p.promptType}
+                onChange={(e) => {
+                  setTemplate('')
+                  set({ ...p, promptType: e.target.value })
+                }}
+              >
                 {unique([...types, p.promptType]).map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>
             </label>
-            <label>
-              Start from a template
-              <select
-                value={template}
-                onChange={(e) => {
-                  const key = e.target.value
-                  if (
-                    !key ||
-                    p.content ||
-                    rawTags ||
-                    p.modelName ||
-                    p.negativePrompt ||
-                    p.aspectRatio ||
-                    p.style ||
-                    p.seed ||
-                    p.cameraMovement ||
-                    p.resolution ||
-                    p.fps ||
-                    p.durationSeconds
-                  )
-                    setTemplate(key)
-                  else applyTemplate(key)
-                }}
-              >
-                <option value="">Choose template…</option>
-                {Object.entries(templateLabels).map(([key, t]) => (
-                  <option key={key} value={key}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {availableTemplates.length > 0 && (
+              <label>
+                Start from a template
+                <select
+                  value={template}
+                  onChange={(e) => {
+                    const key = e.target.value
+                    if (
+                      !key ||
+                      p.content ||
+                      rawTags ||
+                      p.modelName ||
+                      p.negativePrompt ||
+                      p.aspectRatio ||
+                      p.style ||
+                      p.seed ||
+                      p.cameraMovement ||
+                      p.resolution ||
+                      p.fps ||
+                      p.durationSeconds
+                    )
+                      setTemplate(key)
+                    else applyTemplate(key)
+                  }}
+                >
+                  <option value="">Choose template…</option>
+                  {availableTemplates.map(([key, t]) => (
+                    <option key={key} value={key}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!visual &&
+              availableTemplates.length === 0 &&
+              setting('modelName', 'Model or tool name (optional)')}
           </div>
+          {!visual && availableTemplates.length > 0 && setting('modelName', 'Model or tool name (optional)')}
           {template && (
             <div className="confirm-row">
               <p>Replace the prompt text, tags and generation settings?</p>
@@ -267,105 +282,109 @@ export default function Editor({ personal, item, mode, categories, close, save }
                 ))}
             </div>
           )}
-          <details open={visual || !!p.modelName}>
-            <summary>Model & generation settings</summary>
-            <div className="split">
-              {setting('modelName', 'Model or tool name')}
-              {setting('aspectRatio', '16:9')}
-              {setting('resolution', '4K')}
-              {setting('style', 'Editorial photography')}
-              {setting('durationSeconds', 'Seconds', 3600)}
-              {setting('fps', 'Frames per second', 1000)}
-              {setting('cameraMovement', 'Slow pan')}
-              {setting('seed', '--seed 123')}
-            </div>
-            <label>
-              Negative prompt
-              <textarea
-                value={p.negativePrompt}
-                rows={2}
-                maxLength={10000}
-                placeholder="What to avoid"
-                onChange={(e) => set({ ...p, negativePrompt: e.target.value })}
-              />
-            </label>
-          </details>
-          <details open={!!(item.cover || item.mediaId)}>
-            <summary>{cloud ? 'Public preview' : 'Cover image or video'}</summary>
-            {cloud ? (
-              <p>
-                A preview becomes public with the prompt. Moderators can see submissions during review. Never
-                include private data.
-              </p>
-            ) : (
-              <div className="covers">
-                {covers.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={'Use ' + c + ' cover'}
-                    aria-pressed={p.cover === c}
-                    onClick={() => {
-                      setFile(null)
-                      set({ ...p, mediaId: '', mediaType: '', cover: c })
-                    }}
-                  >
-                    <img loading="lazy" src={'/covers/' + c + '.webp'} alt="" />
-                    {c === p.cover && <Check />}
-                  </button>
-                ))}
+          {visual && (
+            <details open>
+              <summary>Model & generation settings</summary>
+              <div className="split">
+                {setting('modelName', 'Model or tool name')}
+                {setting('aspectRatio', '16:9')}
+                {setting('resolution', '4K')}
+                {setting('style', 'Editorial photography')}
+                {video && setting('durationSeconds', 'Seconds', 3600)}
+                {video && setting('fps', 'Frames per second', 1000)}
+                {setting('cameraMovement', 'Slow pan')}
+                {setting('seed', '--seed 123')}
               </div>
-            )}
-            {(p.mediaId || file) && (
-              <div className="full-preview">
-                <Cover p={p} file={file} detail />
-              </div>
-            )}
-            <div className="preview-actions">
-              <label className="secondary">
-                <ImagePlus />
-                Upload preview
-                <input
-                  className="sr"
-                  type="file"
-                  accept={formats.join(',')}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    e.target.value = ''
-                    if (!f) return
-                    try {
-                      checkMedia(f, cloud)
-                      setFile(f)
-                      set({ ...p, mediaId: '', mediaType: f.type, cover: '' })
-                      setError('')
-                    } catch (err) {
-                      if (err instanceof Error) setError(err.message)
-                    }
-                  }}
+              <label>
+                Negative prompt
+                <textarea
+                  value={p.negativePrompt}
+                  rows={2}
+                  maxLength={10000}
+                  placeholder="What to avoid"
+                  onChange={(e) => set({ ...p, negativePrompt: e.target.value })}
                 />
               </label>
-              {(p.mediaId || file || p.cover) && (
-                <button
-                  className="secondary"
-                  type="button"
-                  onClick={() => {
-                    setFile(null)
-                    set({ ...p, mediaId: '', mediaType: '', cover: '' })
-                  }}
-                >
-                  <Trash2 />
-                  Remove
-                </button>
+            </details>
+          )}
+          {visual && (
+            <details open={!!(item.cover || item.mediaId)}>
+              <summary>{cloud ? 'Public preview' : 'Cover image or video'}</summary>
+              {cloud ? (
+                <p>
+                  A preview becomes public with the prompt. Moderators can see submissions during review.
+                  Never include private data.
+                </p>
+              ) : (
+                <div className="covers">
+                  {covers.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={'Use ' + c + ' cover'}
+                      aria-pressed={p.cover === c}
+                      onClick={() => {
+                        setFile(null)
+                        set({ ...p, mediaId: '', mediaType: '', cover: c })
+                      }}
+                    >
+                      <img loading="lazy" src={'/covers/' + c + '.webp'} alt="" />
+                      {c === p.cover && <Check />}
+                    </button>
+                  ))}
+                </div>
               )}
-            </div>
-            <p>
-              {cloud
-                ? 'Images or video up to 25 MB.'
-                : personal
-                  ? 'Private to your account. Images up to 5 MB or video up to 20 MB.'
-                  : 'Images up to 5 MB or video up to 20 MB. Uploads stay on this device.'}
-            </p>
-          </details>
+              {(p.mediaId || file) && (
+                <div className="full-preview">
+                  <Cover p={p} file={file} detail />
+                </div>
+              )}
+              <div className="preview-actions">
+                <label className="secondary">
+                  <ImagePlus />
+                  Upload preview
+                  <input
+                    className="sr"
+                    type="file"
+                    accept={formats.join(',')}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      e.target.value = ''
+                      if (!f) return
+                      try {
+                        checkMedia(f, cloud)
+                        setFile(f)
+                        set({ ...p, mediaId: '', mediaType: f.type, cover: '' })
+                        setError('')
+                      } catch (err) {
+                        if (err instanceof Error) setError(err.message)
+                      }
+                    }}
+                  />
+                </label>
+                {(p.mediaId || file || p.cover) && (
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() => {
+                      setFile(null)
+                      set({ ...p, mediaId: '', mediaType: '', cover: '' })
+                    }}
+                  >
+                    <Trash2 />
+                    Remove
+                  </button>
+                )}
+              </div>
+              <p>
+                {cloud
+                  ? 'Images or video up to 25 MB.'
+                  : personal
+                    ? 'Private to your account. Images up to 5 MB or video up to 20 MB.'
+                    : 'Images up to 5 MB or video up to 20 MB. Uploads stay on this device.'}
+              </p>
+            </details>
+          )}
         </div>
         {error && <p role="alert">{error}</p>}
         <footer>
