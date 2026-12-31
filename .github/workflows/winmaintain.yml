@@ -30,6 +30,30 @@ jobs:
           dotnet publish src/WinMaintain.App -c Release -r win-x64 --self-contained true -o artifacts/win-x64
           $hash = (Get-FileHash artifacts/win-x64/WinMaintain.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  WinMaintain.exe" | Out-File -Encoding ascii artifacts/win-x64/SHA256.txt
+      - name: Launch Preview GUI only
+        run: |
+          $exe = (Resolve-Path artifacts/win-x64/WinMaintain.exe).Path
+          $app = Start-Process -FilePath $exe -PassThru
+          try {
+            $window = $false
+            for ($i=0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "Preview launch exited early with code $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne [IntPtr]::Zero) { $window = $true; break }
+            }
+            if ($window) {
+              Write-Host 'PASS: single-file EXE started and exposed a window handle in Preview; no scan or cleaning invoked.'
+            } else {
+              Write-Warning 'EXE remained alive; runner did not expose a window handle. Interactive layout not verified.'
+            }
+          } finally {
+            $app.Refresh()
+            if (-not $app.HasExited) {
+              if ($app.CloseMainWindow()) { [void]$app.WaitForExit(10000) }
+              if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: WinMaintain-win-x64

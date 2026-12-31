@@ -35,3 +35,7 @@ PASS: directory symlink/junction never traversed
 PASS: filesystem guard rejects linked ancestor
 PASS: only intended dummy file deleted; outside sentinels unchanged
 PASS: 20 assertions; platform Unix 6.18.64.0. Windows-native deletion tests run only on Windows.
+
+## Windows CI result (1 January 2027 IST)
+
+[Windows test/build run](https://github.com/pkrRepo00/pkrRepo00/actions/runs/53047730651) on Windows NT 10.0.26100.0 passed all **26 assertions**, including actual Windows junction, hard link, same-size/same-time changed identity, locked file, alternate stream and device-path rejection. The final assertions confirmed the only intended dummy file was deleted while external and protected sentinels remained intact. The single-file Windows publish also completed. No destructive real-system operations were performed.
