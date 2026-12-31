@@ -31,6 +31,7 @@ Check your project reference and database backups before applying SQL. Test firs
 6. [Author submission history](supabase/migrations/20261227062104_own_community_submissions.sql)
 7. [Published archive search](supabase/migrations/20261227064029_published_archive_search.sql)
 8. [Performance counts and admin report](supabase/migrations/20261228050639_aggregate_prompt_arch_vitals.sql)
+9. [Reference-safe author withdrawal](supabase/migrations/20261231034729_prompt_arch_author_withdrawal.sql)
 
 The author history migration is additive and applies once. The policy grants authors read access to their own Community submissions. It changes no statuses, moderation grants or private library permissions.
 
@@ -82,7 +83,7 @@ Private attachments use the `personal-previews` bucket under the account's UUID.
 - Anonymous users can read published entries. The database binds member submissions to the authenticated author, sets status to pending and restricts preview references to that user's folder. A moderator can publish or hide them. The legacy review function runs with caller privileges and resolves an item in one transaction.
 - Administrators can publish curated entries directly. **Import public JSON** confirms before publication, skips exact duplicates within that file, and excludes media. It sends one insert request. Split large imports into smaller files if the provider rejects the payload. Check the archive before retrying an interrupted request.
 - The private `prompt-previews` bucket accepts JPEG, PNG, WebP, GIF, MP4, WebM and QuickTime up to 25 MB. Owners and moderators have access during review. Published entries permit signed read URLs for one hour. Refresh the feed to obtain fresh URLs. Previously issued URLs can remain usable until expiry. Previously public files in `prompt-media` are still public by URL.
-- Hidden submissions and failed upload cleanups can leave stored media. Monitor Storage usage, review unreferenced objects and remove them through Supabase Storage after verifying ownership and references. Back up Storage separately from the database.
+- The withdrawal flow removes a confirmed author-owned row, then attempts exact-path cleanup. The Storage delete policies prevent deleting any file still referenced by an archive or legacy intake record. Hidden submissions and failed upload cleanups can leave stored media. Monitor Storage usage, review unreferenced objects and remove them through Supabase Storage after verifying ownership and references. Back up Storage separately from the database.
 
 ## 3. Build and deploy on Vercel
 

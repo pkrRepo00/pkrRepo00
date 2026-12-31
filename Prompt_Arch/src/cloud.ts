@@ -280,13 +280,14 @@ export async function moderate(item: PublicPrompt, approve: boolean) {
 }
 
 // Bundled examples have named IDs, not rows in either public archive table.
+const archiveId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 export function canUnpublish(
   item: PublicPrompt,
 ): item is PublicPrompt & { source: 'prompts' | 'community_prompts' } {
   return (
     item.status === 'published' &&
     (item.source === 'prompts' || item.source === 'community_prompts') &&
-    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(item.id)
+    archiveId.test(item.id)
   )
 }
 
@@ -307,6 +308,58 @@ export async function unpublish(item: PublicPrompt, account: Account | null) {
     .single()
   if (error || data?.id !== item.id)
     throw Error('Could not unpublish this prompt. Refresh the archive and check your permissions.')
+}
+
+export function canWithdraw(item: PublicPrompt) {
+  return (
+    item.source === 'community_prompts' &&
+    (item.status === 'pending' || item.status === 'published' || item.status === 'hidden') &&
+    archiveId.test(item.id)
+  )
+}
+
+export async function withdrawSubmission(item: PublicPrompt, account: Account | null) {
+  if (!account || !canWithdraw(item)) throw Error('You can only withdraw your own community submission.')
+  const { data, error } = await client()
+    .from('community_prompts')
+    .delete()
+    .eq('id', item.id)
+    .eq('created_by', account.id)
+    .select('id,media_url')
+    .single()
+  if (error || data?.id !== item.id)
+    throw Error('Could not confirm withdrawal. Refresh My submissions before retrying.')
+
+  const raw = String(data.media_url || '')
+  if (!raw) return 'Submission withdrawn'
+  // Trust only the exact path returned by the confirmed delete, not the card's signed preview URL.
+  const legacyPrefix = url + '/storage/v1/object/public/prompt-media/'
+  const bucket = raw.startsWith('private:') ? 'prompt-previews' : 'prompt-media'
+  const path = raw.startsWith('private:')
+    ? raw.slice(8)
+    : raw.startsWith(legacyPrefix)
+      ? raw.slice(legacyPrefix.length)
+      : ''
+  const [folder, filename, ...rest] = path.split('/')
+  const incomplete = 'Submission withdrawn. Preview retained or cleanup could not be confirmed.'
+  if (
+    folder !== account.id ||
+    rest.length ||
+    !filename ||
+    !/^[a-zA-Z0-9_.-]{1,128}$/.test(filename) ||
+    filename === '.' ||
+    filename === '..'
+  )
+    return incomplete
+
+  // Storage RLS also prevents deleting a file referenced by another archive record.
+  try {
+    const { data: removed, error: cleanupError } = await client().storage.from(bucket).remove([path])
+    if (cleanupError || removed?.length !== 1) return incomplete
+    return 'Submission and preview removed'
+  } catch {
+    return incomplete
+  }
 }
 
 // Keep the owner filter even with RLS so a sign-in change cannot redirect an in-flight write.

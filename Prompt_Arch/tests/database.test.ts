@@ -43,7 +43,15 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       'supabase/migrations/20261228050639_aggregate_prompt_arch_vitals.sql',
       'utf8',
     )
-    assert.ok(sql.endsWith(update.split('begin;\n')[1] + personal + permissions + own + search + metrics))
+    const withdrawal = await readFile(
+      'supabase/migrations/20261231034729_prompt_arch_author_withdrawal.sql',
+      'utf8',
+    )
+    assert.ok(
+      sql.endsWith(
+        update.split('begin;\n')[1] + personal + permissions + own + search + metrics + withdrawal,
+      ),
+    )
     await db.exec(sql)
     await db.exec('drop policy prompt_metrics_admin on prompt_metrics.daily')
     await db.exec('drop policy community_read_own_submissions on public.community_prompts')
@@ -55,6 +63,7 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
     await db.exec(own)
     await db.exec(search)
     await db.exec(metrics)
+    await db.exec(withdrawal)
     await db.exec(`
       insert into auth.users (id,email) values ('${owner}','user@example.org'),('${admin}','admin@example.org'),('${other}','other@example.org');
       update public.profiles set role='admin' where id='${admin}';
@@ -253,6 +262,32 @@ test('Postgres enforces anonymous reads, submission ownership, preview isolation
       { status: 'hidden' },
     ])
     assert.equal((await rows('select * from personal_libraries')).length, 1)
+
+    // Withdrawal may delete only the author's row. A shared or hidden reference keeps the file.
+    await login(other)
+    assert.deepEqual(
+      await rows("delete from public.community_prompts where title='Legacy' returning title"),
+      [],
+    )
+    await login(admin)
+    await rows(
+      `insert into public.prompts(title,content,status,created_by,media_url) values ('Retained reference','saved','archived','${admin}','private:${owner}/one.webp')`,
+    )
+    await login(owner)
+    const cleanup = "delete from storage.objects where bucket_id='prompt-previews' returning name"
+    assert.deepEqual(await rows(cleanup), [])
+    assert.deepEqual(await rows("delete from public.community_prompts where title='New' returning title"), [
+      { title: 'New' },
+    ])
+    assert.deepEqual(await rows(cleanup), [])
+    await login(admin)
+    await rows("delete from public.prompts where title='Retained reference'")
+    await login(owner)
+    assert.deepEqual(await rows(cleanup), [{ name: owner + '/one.webp' }])
+    assert.equal((await rows("select * from storage.objects where bucket_id='personal-previews'")).length, 1)
+    assert.equal((await rows('select * from personal_libraries')).length, 1)
+    await login()
+    assert.deepEqual(await rows("select title from public.community_prompts where title='New'"), [])
   } finally {
     await db.close()
   }

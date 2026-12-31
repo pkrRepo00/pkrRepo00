@@ -482,6 +482,76 @@ test('submission history is scoped to the author and stays separate from publish
   await expect(p.locator('article')).toContainText('Published')
 })
 
+test('authors withdraw their own submissions only after confirmation and cleanup follows the confirmed delete', async ({
+  page: p,
+}) => {
+  await mock(p)
+  const second = '00000000-0000-4000-abcd-000000000002'
+  const path = id + '/00000000-0000-4000-abcd-000000000009.webp'
+  let records = [
+    { ...entry, id, title: 'My pending prompt', status: 'pending' },
+    { ...entry, id: second, title: 'My published prompt', status: 'published' },
+  ]
+  const operations: string[] = []
+  let failRow = false
+  let failFile = false
+  await p.route('https://*.supabase.co/rest/v1/community_prompts?**', (r) => {
+    const req = r.request()
+    const q = new URL(req.url()).searchParams
+    if (req.method() === 'GET') {
+      return r.fulfill({
+        json: q.has('created_by') ? records : records.filter((row) => row.status === 'published'),
+      })
+    }
+    expect(req.method()).toBe('DELETE')
+    expect(q.get('created_by')).toBe('eq.' + id)
+    expect(q.get('select')).toBe('id,media_url')
+    const target = q.get('id')?.slice(3)
+    operations.push('row:' + target)
+    if (failRow) return r.fulfill({ status: 403, json: { message: 'Denied' } })
+    records = records.filter((row) => row.id !== target)
+    return r.fulfill({ json: { id: target, media_url: 'private:' + path } })
+  })
+  await p.route('https://*.supabase.co/storage/v1/object/prompt-previews', (r) => {
+    expect(r.request().method()).toBe('DELETE')
+    expect(r.request().postDataJSON()).toEqual({ prefixes: [path] })
+    operations.push('preview')
+    return r.fulfill(failFile ? { status: 403, json: { message: 'Retained' } } : { json: [{ name: path }] })
+  })
+  await p.goto('/')
+  await login(p)
+  await button(p, 'Community').click()
+  await button(p, 'Community uploads').click()
+  await button(p, 'Actions for My published prompt').click()
+  await expect(button(p, 'Withdraw')).toHaveCount(0)
+  await p.keyboard.press('Escape')
+  await button(p, 'My submissions').click()
+  await button(p, 'Actions for My pending prompt').click()
+  await button(p, 'Withdraw').click()
+  await button(p, 'Cancel').click()
+  expect(operations).toEqual([])
+  await button(p, 'Actions for My pending prompt').click()
+  await button(p, 'Withdraw').click()
+  failRow = true
+  await button(p, 'Withdraw').click()
+  await expect(p.getByRole('alert')).toContainText('Could not confirm withdrawal')
+  expect(operations).toEqual(['row:' + id])
+  failRow = false
+  await button(p, 'Withdraw').click()
+  await expect(button(p, 'My pending prompt')).toHaveCount(0)
+  await expect(p.getByText('Submission and preview removed')).toBeVisible()
+  expect(operations).toEqual(['row:' + id, 'row:' + id, 'preview'])
+  await button(p, 'Actions for My published prompt').click()
+  await button(p, 'Withdraw').click()
+  failFile = true
+  await button(p, 'Withdraw').click()
+  await expect(button(p, 'My published prompt')).toHaveCount(0)
+  await expect(
+    p.getByText('Submission withdrawn. Preview retained or cleanup could not be confirmed.'),
+  ).toBeVisible()
+  expect(operations.slice(-2)).toEqual(['row:' + second, 'preview'])
+})
+
 test('paging advances by source rows even when the second page overlaps in full', async ({ page: p }) => {
   await mock(p)
   const starts: number[] = []

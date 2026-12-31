@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState, type ComponentProps } from 'react'
-import { BookmarkPlus, RefreshCw, View, Clock3, Globe2, EyeOff } from 'lucide-react'
+import { BookmarkPlus, RefreshCw, View, Clock3, Globe2, EyeOff, Trash2 } from 'lucide-react'
 import { Library } from './Library'
-import { browse, searchArchive, pageSize, moderate, canUnpublish, unpublish, type Account } from './cloud'
+import {
+  browse,
+  searchArchive,
+  pageSize,
+  moderate,
+  canUnpublish,
+  unpublish,
+  canWithdraw,
+  withdrawSubmission,
+  type Account,
+} from './cloud'
 import { type Feed, type PublicPrompt } from './model'
 import { builtIn } from './templates'
 import { Confirm } from './dialogs'
@@ -58,6 +68,7 @@ export default function Community({
   const [more, setMore] = useState(false)
   const [review, setReview] = useState<{ p: PublicPrompt; approve: boolean }>()
   const [publication, setPublication] = useState<PublicPrompt>()
+  const [withdrawal, setWithdrawal] = useState<PublicPrompt>()
   const [reload, setReload] = useState(0)
   const [offset, setOffset] = useState(0)
   const allowed = feeds.slice(0, account?.admin ? 5 : account ? 3 : 2)
@@ -254,6 +265,12 @@ export default function Community({
                   Unpublish
                 </button>
               )}
+              {owner && canWithdraw(p) && (
+                <button className="red" onClick={() => setWithdrawal(p)}>
+                  <Trash2 />
+                  Withdraw
+                </button>
+              )}
             </>
           ),
           extra:
@@ -288,6 +305,25 @@ export default function Community({
         <button className="secondary load" onClick={() => setReload((r) => r + 1)}>
           Retry loading more
         </button>
+      )}
+      {withdrawal && (
+        <Confirm
+          title="Withdraw submission?"
+          label="Withdraw"
+          danger
+          body={
+            'This permanently removes “' +
+            withdrawal.title +
+            '” from Community and My submissions. Its preview will be removed if no other entry uses it. Private copies will not change.'
+          }
+          close={() => setWithdrawal(undefined)}
+          action={async () => {
+            const message = await withdrawSubmission(withdrawal, account)
+            setWithdrawal(undefined)
+            notice(message)
+            update()
+          }}
+        />
       )}
       {publication && (
         <Confirm
