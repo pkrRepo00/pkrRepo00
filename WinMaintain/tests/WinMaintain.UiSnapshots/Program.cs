@@ -39,10 +39,15 @@ internal static class Program {
         // full margin in the bitmap, and paint the window canvas before rendering.
         width+=(int)Math.Ceiling(root.Margin.Left+root.Margin.Right);
         height+=(int)Math.Ceiling(root.Margin.Top+root.Margin.Bottom);
+        var raw=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        raw.Render(root);
         var drawing=new DrawingVisual();
-        using(var dc=drawing.RenderOpen())dc.DrawRectangle(window.Background,null,new Rect(0,0,width,height));
+        using(var dc=drawing.RenderOpen()){
+            dc.DrawRectangle(window.Background,null,new Rect(0,0,width,height));
+            dc.DrawImage(raw,new Rect(0,0,width,height));
+        }
         var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
-        bitmap.Render(drawing);bitmap.Render(root);
+        bitmap.Render(drawing);
         var pixels=new byte[width*height*4];bitmap.CopyPixels(pixels,width*4,0);
         int colored=0;for(int i=0;i<pixels.Length;i+=4){if(pixels[i+3]!=255)throw new InvalidOperationException("Snapshot must be fully opaque");if(pixels[i]<220||pixels[i+1]<220||pixels[i+2]<220)colored++;}
         if(colored<width*height/200)throw new InvalidOperationException("Unexpected blank rendering");
