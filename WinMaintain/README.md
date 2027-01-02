@@ -12,11 +12,25 @@
 
 **Review first. Clean only what you choose. Keep control.**
 
-[Quick start](#run) · [Features](#what-you-can-do) · [Safety](#cleanup-scope-literal-allowlist) · [Build](#build-and-test)
+[Quick start](#run) · [Interface](#interface-preview) · [Features](#what-you-can-do) · [Safety](#cleanup-scope-literal-allowlist) · [Build](#build-and-test)
 
 </div>
 
 A native, portable Windows 10/11 x64 maintenance utility written in C# (.NET 8) and WPF. No installer, service, background agent, telemetry or third-party cleaner. It starts in **Preview** and never runs automatic deletion.
+
+## Interface preview
+
+<img src="docs/cleanup.png" alt="Native WinMaintain cleanup preview showing the sidebar, storage summary and exact file list" width="100%"/>
+
+**Review before deleting.** The permanent deletion button only appears after the exact selection has been frozen and reviewed.
+
+<img src="docs/review.png" alt="Native WinMaintain confirmation page with the exact reviewed files and explicit red deletion button" width="100%"/>
+
+[Processes](docs/processes.png) · [Startup](docs/startup.png) · [System tools](docs/system-tools.png) · [Activity log](docs/activity.png) · [Compact window](docs/minimum-size.png)
+
+These are actual Windows WPF client renders with synthetic demo data, not design mockups. No real user files or operating-system modifications are shown.
+
+**Verified build:** [Windows CI — 33 native safety assertions, seven UI snapshots, portable EXE launch](https://github.com/pkrRepo00/pkrRepo00/actions/runs/53315205227). Download the `WinMaintain-win-x64` artifact from the successful run. See the [engineering audit](AUDIT.md) for fixes and remaining limitations.
 
 ## What you can do
 
