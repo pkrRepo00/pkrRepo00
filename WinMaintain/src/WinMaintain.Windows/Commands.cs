@@ -31,7 +31,11 @@ public sealed class RestoreGate {
     public async Task Ensure(Action<string> log) {
         Commands.DemandAdmin();
         // Reuse ONLY a restore point created by this exact session for at most one hour. No frequency-policy changes.
-        if(verified!=null&&DateTime.UtcNow<expires)return;
+        if(verified!=null&&DateTime.UtcNow<expires){
+            var check=await Commands.PowerShell($"$ErrorActionPreference='Stop'; $p=@(Get-ComputerRestorePoint | Where-Object Description -eq '{verified}'); if($p.Count -ne 1){{throw 'Restore point missing'}}; $p[0].SequenceNumber");
+            if(check.ExitCode==0&&Regex.IsMatch(check.Output.Trim(),@"^\d+$"))return;
+            verified=null;log("Previously verified restore point no longer available; attempting fresh verification.");
+        }
         string marker="WinMaintain-"+Guid.NewGuid().ToString("N");
         var r=await Commands.PowerShell($"$ErrorActionPreference='Stop'; Checkpoint-Computer -Description '{marker}' -RestorePointType MODIFY_SETTINGS; $p=Get-ComputerRestorePoint | Where-Object Description -eq '{marker}'; if(-not $p){{throw 'Restore point not found after creation'}}; $p.SequenceNumber");
         if(r.ExitCode!=0||!Regex.IsMatch(r.Output.Trim(),@"^\d+$")){
@@ -74,18 +78,19 @@ public static class PowerPlans {
         if(!Guid.Parse(await Active()).Equals(g))throw new IOException("Power plan did not change");
     }
 }
-public record DriveMedia(string Letter,string Type) {public string Label=>$"{Letter}:  {Type}";}
+public record DriveMedia(string Letter,string Type,string Identity="") {public string Label=>$"{Letter}:  {Type}";}
 public static class DriveTools {
     static bool Letter(string l)=>l.Length==1&&char.IsAsciiLetterUpper(l[0]);
     public static async Task<DriveMedia> Detect(string l){
         if(!Letter(l)||new DriveInfo(l+":\\").DriveType!=DriveType.Fixed)return new(l,"Unknown");
         // Only a one-to-one local physical disk match by nonempty serial; uncertain RAID, virtual, USB or Storage Spaces are skipped.
-        string ps=$"$ErrorActionPreference='Stop'; $p=@(Get-Partition -DriveLetter '{l}'); if($p.Count -ne 1){{throw 'Ambiguous partition'}}; $d=$p[0] | Get-Disk; if([string]$d.BusType -notin @('SATA','ATA','NVMe','SAS')){{'Unknown';exit}}; if([string]::IsNullOrWhiteSpace($d.SerialNumber)){{'Unknown';exit}}; $m=@(Get-PhysicalDisk | Where-Object {{$_.SerialNumber -and $_.SerialNumber.Trim() -eq $d.SerialNumber.Trim()}}); if($m.Count -ne 1){{'Unknown';exit}}; if([string]$m[0].MediaType -in @('SSD','HDD')){{[string]$m[0].MediaType}}else{{'Unknown'}}";
+        string ps=$"$ErrorActionPreference='Stop'; $p=@(Get-Partition -DriveLetter '{l}'); if($p.Count -ne 1){{throw 'Ambiguous partition'}}; $d=$p[0] | Get-Disk; if([string]$d.BusType -notin @('SATA','ATA','NVMe','SAS')){{'Unknown';exit}}; if([string]::IsNullOrWhiteSpace($d.SerialNumber) -or [string]::IsNullOrWhiteSpace($d.UniqueId)){{'Unknown';exit}}; $m=@(Get-PhysicalDisk | Where-Object {{$_.SerialNumber -and $_.SerialNumber.Trim() -eq $d.SerialNumber.Trim()}}); if($m.Count -ne 1){{'Unknown';exit}}; if([string]$m[0].MediaType -in @('SSD','HDD')){{$key=[string]$d.UniqueId+'|'+[string]$d.SerialNumber+'|'+[string]$p[0].Offset+'|'+[string]$p[0].Size; $sha=[System.Security.Cryptography.SHA256]::Create(); try{{$fingerprint=[BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($key))).Replace('-',''); ([string]$m[0].MediaType)+'|'+$fingerprint}}finally{{$sha.Dispose()}}}}else{{'Unknown'}}";
         var r=await Commands.PowerShell(ps);
-        string t=r.Output.Trim();return new(l,r.ExitCode==0&&t is "SSD" or "HDD"?t:"Unknown");
+        var parts=r.Output.Trim().Split('|');
+        return r.ExitCode==0&&parts.Length==2&&(parts[0] is "SSD" or "HDD")&&Regex.IsMatch(parts[1],@"^[A-F0-9]{64}$")?new(l,parts[0],parts[1]):new(l,"Unknown");
     }
     public static async Task<string> Optimize(DriveMedia preview,RestoreGate restore,Action<string> log){
-        Commands.DemandAdmin();var d=await Detect(preview.Letter);if(d!=preview||d.Type=="Unknown")throw new IOException("Drive media unknown/changed. No optimization.");
+        Commands.DemandAdmin();var d=await Detect(preview.Letter);if(d!=preview||d.Type=="Unknown"||string.IsNullOrWhiteSpace(d.Identity))throw new IOException("Drive media unknown/changed. No optimization.");
         await restore.Ensure(log);d=await Detect(d.Letter);if(d!=preview)throw new IOException("Drive media changed.");
         return Commands.RequireSuccess(await Commands.Run("defrag.exe",[d.Letter+":",d.Type=="SSD"?"/L":"/D","/U","/V"]),d.Type=="SSD"?"TRIM":"HDD defrag");
     }

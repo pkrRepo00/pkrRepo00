@@ -1,7 +1,7 @@
 name: WinMaintain Windows build
 on:
   push:
-    branches: [ 'winmaintain/v1' ]
+    branches: [ 'winmaintain/v1', 'winmaintain/v1.1' ]
     paths:
       - 'WinMaintain/**'
       - '.github/workflows/winmaintain.yml'
@@ -25,6 +25,12 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Dummy-folder tests (native Windows)
         run: dotnet run --project tests/WinMaintain.Tests -c Release
+      - name: Render actual WPF UI using synthetic data
+        run: dotnet run --project tests/WinMaintain.UiSnapshots -c Release -- artifacts/ui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WinMaintain-WPF-screenshots
+          path: WinMaintain/artifacts/ui/
       - name: Publish single-file WinMaintain
         run: |
           dotnet publish src/WinMaintain.App -c Release -r win-x64 --self-contained true -o artifacts/win-x64

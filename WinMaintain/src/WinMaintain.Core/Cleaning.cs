@@ -53,7 +53,7 @@ public sealed class PathPolicy {
     }
     public bool Protected(string path) => blocked.Any(r=>Inside(r,path,true));
     public bool DirectoryAllowed(CleanupRule rule,string path) {
-        try { var r=Normalize(rule.Root);var p=Normalize(path);return !Protected(r)&&!Protected(p)&&Inside(r,p,true); } catch {return false;}
+        try { var r=Normalize(rule.Root);var p=Normalize(path);return !string.Equals(r,System.IO.Path.GetPathRoot(r),StringComparison.OrdinalIgnoreCase)&&!Protected(r)&&!Protected(p)&&Inside(r,p,true); } catch {return false;}
     }
     public bool FileAllowed(CleanupRule rule,FileSnapshot item,DateTime utcNow,bool forDelete) {
         try {
@@ -73,6 +73,25 @@ public sealed class PathPolicy {
             if(rule.Kind==RuleKind.ExactFile && (!direct||!name.Equals(rule.ExactName,StringComparison.OrdinalIgnoreCase)))return false;
             return true;
         } catch {return false;}
+    }
+}
+public sealed record CleanupResult(int Removed,long LogicalBytes,int Skipped,int NotAttempted) {
+    public int Total => Removed+Skipped+NotAttempted;
+}
+public sealed class CleanupPlan {
+    readonly Candidate[] selected;
+    public IReadOnlyList<Candidate> Items=>Array.AsReadOnly(selected.Select(Copy).ToArray());
+    public int Count=>selected.Length;
+    public long LogicalBytes=>selected.Sum(x=>x.Bytes);
+    public CleanupPlan(IEnumerable<Candidate> rows,bool optional) {
+        selected=rows.Where(x=>x.Selected&&x.CanSelect&&(!x.Rule.Optional||optional)).Select(Copy).ToArray();
+    }
+    static Candidate Copy(Candidate x) {
+        var copy=new Candidate{Rule=x.Rule,File=x.File,CanSelect=x.CanSelect,Note=x.Note};copy.Selected=true;return copy;
+    }
+    public bool Matches(IEnumerable<Candidate> rows,bool optional) {
+        var now=rows.Where(x=>x.Selected&&x.CanSelect&&(!x.Rule.Optional||optional)).Select(x=>(x.Rule,x.File)).ToArray();
+        return selected.Select(x=>(x.Rule,x.File)).SequenceEqual(now);
     }
 }
 public sealed class Cleaner(PathPolicy policy,ISafeFileSystem fs) {
@@ -113,18 +132,20 @@ public sealed class Cleaner(PathPolicy policy,ISafeFileSystem fs) {
         progress?.Invoke(result.Count);return result;
     }
     // UI must pass a frozen snapshot of explicitly selected, previously-previewed rows.
-    public (int Removed,long LogicalBytes,int Skipped) Clean(IEnumerable<Candidate> selected,IReadOnlyCollection<CleanupRule> currentRules,bool admin,CancellationToken token,Action<string> log,Action<int>? progress=null) {
+    public CleanupResult Clean(IEnumerable<Candidate> selected,IReadOnlyCollection<CleanupRule> currentRules,bool admin,CancellationToken token,Action<string> log,Action<int>? progress=null,Func<Candidate,bool>? beforeDelete=null) {
+        var work=selected.ToArray();
         int removed=0,skipped=0,done=0;long bytes=0;
-        foreach(var c in selected){
+        foreach(var c in work){
             if(token.IsCancellationRequested)break;
             try {
                 if(!c.Selected||!c.CanSelect||!currentRules.Contains(c.Rule)||c.Rule.Admin&&!admin||!policy.FileAllowed(c.Rule,c.File,DateTime.UtcNow,true))
                     throw new IOException("No longer allowed; rescan required.");
+                if(beforeDelete!=null&&!beforeDelete(c))throw new IOException("Application running or operation no longer safe.");
                 // Native implementation opens exact file with DELETE access and checks identity under locked parent handles.
                 fs.DeleteVerified(c.File);removed++;bytes+=c.Bytes;log($"Deleted {c.Category}: {c.Path} ({Format.Bytes(c.Bytes)})");
             } catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException){skipped++;log($"Skipped {c.Category}: {c.Path}: {ex.Message}");}
             progress?.Invoke(++done);
         }
-        return (removed,bytes,skipped);
+        return new(removed,bytes,skipped,work.Length-done);
     }
 }

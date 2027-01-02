@@ -1,14 +1,51 @@
+<div align="center">
+
 # WinMaintain
 
-A conservative, portable offline Windows 10/11 x64 maintenance utility written in C# (.NET 8) and WPF. It starts in **Preview**. It never installs a service, runs an automatic cleaner, disables security controls or contacts a network service. No third-party cleaner or application NuGet dependencies are used.
+**A safer, simpler way to maintain Windows.**
+
+![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-175ECD?style=flat-square)
+![.NET](https://img.shields.io/badge/.NET-8-512BD4?style=flat-square)
+![WPF](https://img.shields.io/badge/UI-WPF-175ECD?style=flat-square)
+![Privacy](https://img.shields.io/badge/Runtime-offline-137653?style=flat-square)
+![Safety](https://img.shields.io/badge/Mode-preview%20first-137653?style=flat-square)
+
+**Review first. Clean only what you choose. Keep control.**
+
+[Quick start](#run) · [Features](#what-you-can-do) · [Safety](#cleanup-scope-literal-allowlist) · [Build](#build-and-test)
+
+</div>
+
+A native, portable Windows 10/11 x64 maintenance utility written in C# (.NET 8) and WPF. No installer, service, background agent, telemetry or third-party cleaner. It starts in **Preview** and never runs automatic deletion.
+
+## What you can do
+
+| Workspace | Purpose |
+|---|---|
+| **Cleanup** | Scan read-only, compare logical sizes, select individual paths or one reviewed category, then freeze and review the exact deletion plan. |
+| **Processes** | Inspect CPU, RAM and I/O; close only recognized optional current-user apps after confirmation. |
+| **Startup** | Inspect startup entries and safely disable or restore supported user Run entries with a journal. |
+| **System tools** | Use Windows Storage, Recycle Bin, power plans, confirmed SSD/HDD optimization and built-in repair commands. |
+| **Activity log** | Read local outcomes, skipped and unattempted counts, before/after disk space and save a bounded report. |
+
+### v1.1 highlights
+
+- Clean Fluent-inspired native layout with a five-section navigation and readable summary cards.
+- Separate review screen showing the exact frozen file selection; filter-hidden selections are counted, and any option change requires a fresh scan.
+- Clearly separated dangerous actions, disabled Clean until review, and cancellation reporting that distinguishes deleted, skipped and unattempted files.
+- Fresh identity/restore checks for privileged work; single-operation guard across app windows.
+- Native WPF snapshot test uses **synthetic sample data**; it never runs actual cleaning, elevation, registry changes or repairs.
+
+> [!IMPORTANT]
+> WinMaintain is an unsigned portable utility, not an antivirus or a magic speed booster. Never elevate an untrusted copy. Review your files, back up important data, and understand that a restore point is not a file backup. Real repair and drive operations are not automatically tested.
 
 ## Run
 
 1. Download the single `WinMaintain.exe` from the Windows build artifact or provided release package. Verify its SHA-256 against the accompanying checksum. The executable is not Authenticode-signed; Windows may display an unsigned-app warning. Inspect the source and checksum before deciding whether to run it. No installation or separate .NET installation is required.
-2. Run normally, not as administrator. Click **Scan / Preview**; review file paths, sizes and notes. Select individual allowed files, or explicitly select a reviewed category. Click **Clean selected files** and confirm. Cancellation stops between files, not during an OS repair.
-3. Developer caches and Recycle Bin are off by default. Select them only if you understand the loss of cached downloads or discarded files.
+2. Run normally, not as administrator. Click **Scan / Preview**; review file paths, sizes and notes. Select individual allowed files, or explicitly select a reviewed category. Click **Review selection**, inspect every selected path, then click **Delete reviewed files** and confirm. Cancellation stops between files, not during an OS repair.
+3. Developer caches and Recycle Bin are off by default. Changing either invalidates the scan. Recycle Bin operations are separate in System tools; select them only if you understand the loss of cached downloads or discarded files.
 4. **Administrator tools** opens a separate elevated window, limited to system scope. UAC approval is requested only on opening it; the new window still requires fresh scans and confirmations. If a system restore point cannot be created and verified, system modifications are blocked. The app never alters the restore-point frequency or System Protection settings.
-5. Use **Performance**, **Repair**, and **Log / Report**. Save reports under `%LOCALAPPDATA%\WinMaintain`. The app retains local startup and power-plan rollback journals there. Do not erase those journals before undoing changes.
+5. Use **Processes**, **Startup**, **System tools**, and **Activity log**. Save reports (bounded; older entries can be truncated, paths may contain usernames) under `%LOCALAPPDATA%\WinMaintain`. The app retains local startup and power-plan rollback journals there. Do not erase those journals before undoing changes.
 
 ## Cleanup scope (literal allowlist)
 
@@ -39,7 +76,7 @@ Windows Update raw cache deletion is deliberately not implemented because Micros
 - Process table samples CPU percentage, working set RAM and read+write I/O throughput. I/O includes non-disk traffic; the **Disk activity** button opens Windows Resource Monitor for actual disk activity. Sort each metric column. Only recognized optional current-user desktop processes with an interactive window, stable identity and verified noncritical status may be closed or force-ended; every other process is read-only. Force-ending may lose unsaved work.
 - Startup: lists current-user and machine Run entries and startup shortcuts; only recognized optional current-user Run apps may be disabled/re-enabled with an exact original-value journal. Shortcuts, unknown, machine and protected entries are read-only; Windows Startup settings handle other entries. No registry cleaning, RunOnce, task or service edits.
 - Power plans: list installed schemes, select with admin and restore point, Undo last change. A conflicting external change is not overwritten.
-- Drive optimization: match exactly one fixed physical device by reported serial and media type; only reliable SATA/ATA/NVMe/SAS SSD or HDD. Unknown, virtual, USB, RAID and Storage Spaces remain unmodified. Recheck type, create restore point, then use `defrag /L` (SSD TRIM) or `defrag /D` (HDD). No general speed or storage-gain guarantee.
+- Drive optimization: match exactly one fixed physical device by reported serial and media type; only reliable SATA/ATA/NVMe/SAS SSD or HDD. Unknown, virtual, USB, RAID and Storage Spaces remain unmodified. Recheck disk/partition identity and type, create or reverify a restore point, then use `defrag /L` (SSD TRIM) or `defrag /D` (HDD). No general speed or storage-gain guarantee.
 - Repairs: `ipconfig /flushdns`, `sfc /scannow`, `DISM /Online /Cleanup-Image /CheckHealth`, `/ScanHealth`, or `/RestoreHealth /LimitAccess /Source:<matching-local-Windows-folder> /NoRestart`. DISM Online means the installed Windows image; restore requires a local matching source with WinSxS, and LimitAccess prevents Windows Update repair downloads. Missing files or mismatched source may cause failure. No forced reboot. OS repair output and exit code are logged.
 - Repair/drive commands cannot safely be interrupted by the app. Cancel is for the scanner and per-file cleanup. Restore points do not back up personal files and cannot reverse all cleanup, defrag/TRIM or repairs.
 
@@ -49,6 +86,7 @@ Use the official .NET 8 SDK on Windows x64 (developer build can fetch Microsoft 
 ```powershell
 dotnet restore WinMaintain.sln
 dotnet run --project tests/WinMaintain.Tests -c Release
+dotnet run --project tests/WinMaintain.UiSnapshots -c Release -- artifacts/ui
 dotnet publish src/WinMaintain.App -c Release -r win-x64 --self-contained true -o artifacts/win-x64
 Get-FileHash artifacts/win-x64/WinMaintain.exe -Algorithm SHA256
 ```

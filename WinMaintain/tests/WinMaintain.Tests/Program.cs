@@ -25,6 +25,22 @@ try{
  Check(stats.Removed==0&&File.ReadAllText(sentinel)=="KEEP"&&File.ReadAllText(nested)=="KEEP","forged candidates outside allowlist or protected path cannot delete");
  var otherRule=new CleanupRule("fake","Forged rule",outside,RuleKind.Cache);
  Check(cleaner.Clean([Row(fs.Inspect(sentinel),otherRule)],[rule],false,CancellationToken.None,notes.Add).Removed==0&&File.Exists(sentinel),"unregistered allowlist rule denied");
+ var source=Row(stamp); var plan=new CleanupPlan([source],false);
+ Check(plan.Count==1&&plan.Matches([source],false)&&plan.LogicalBytes==stamp.Stamp.Size,"review freezes exact selected items");
+ plan.Items[0].Selected=false;
+ Check(plan.Items[0].Selected,"external review display cannot mutate frozen plan");
+ source.Selected=false;
+ Check(!plan.Matches([source],false)&&plan.Items[0].Selected,"changed selection invalidates review without mutating frozen snapshot");
+ var optionalSelection=Row(stamp,rule with{Optional=true});
+ Check(new CleanupPlan([optionalSelection],false).Count==0,"disabled optional caches cannot enter frozen plan");
+ Check(!policy.DirectoryAllowed(rule with{Root=Path.GetPathRoot(allowed)!},allowed),"entire drive root denied");
+ using(var partial=new CancellationTokenSource()){
+   var p1=FileRow(Path.Combine(allowed,"partial1.bin"));var p2=FileRow(Path.Combine(allowed,"partial2.bin"));
+   var result=cleaner.Clean([Row(p1),Row(p2)],[rule],false,partial.Token,notes.Add,_=>partial.Cancel());
+   Check(result.Removed==1&&result.Skipped==0&&result.NotAttempted==1&&result.Total==2&&File.Exists(p2.Path),"cancellation reports not-attempted files accurately");
+ }
+ var guardedResult=cleaner.Clean([Row(stamp)],[rule],false,CancellationToken.None,notes.Add,beforeDelete:_=>false);
+ Check(guardedResult.Skipped==1&&guardedResult.Removed==0&&File.Exists(inside),"pre-delete runtime guard prevents deletion");
  var noSelection=Row(stamp,select:false);
  Check(cleaner.Clean([noSelection],[rule],false,CancellationToken.None,notes.Add).Removed==0&&File.Exists(inside),"unselected file cannot delete");
  using(var cancel=new CancellationTokenSource()){cancel.Cancel();Check(cleaner.Clean([Row(stamp)],[rule],false,cancel.Token,notes.Add).Removed==0&&File.Exists(inside),"cancelled cleanup never deletes");}

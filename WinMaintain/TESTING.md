@@ -39,3 +39,8 @@ PASS: 20 assertions; platform Unix 6.18.64.0. Windows-native deletion tests run 
 ## Windows CI result (1 January 2027 IST)
 
 [Windows test/build run](https://github.com/pkrRepo00/pkrRepo00/actions/runs/53047730651) on Windows NT 10.0.26100.0 passed all **26 assertions**, including actual Windows junction, hard link, same-size/same-time changed identity, locked file, alternate stream and device-path rejection. The final assertions confirmed the only intended dummy file was deleted while external and protected sentinels remained intact. The single-file Windows publish also completed. No destructive real-system operations were performed.
+
+## v1.1 regression coverage
+- Frozen review, optional scope, broad-root denial, runtime browser guard, and cancellation accounting use dummy fixtures only.
+- Windows snapshot host renders actual WPF views with synthetic values; no native mutation invoked.
+- See current Windows CI run for build, test and snapshot evidence.
