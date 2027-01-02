@@ -14,12 +14,12 @@ internal static class Program {
         var app=new App();app.InitializeComponent();app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         var window=new MainWindow(true);window.Show();
         try {
-            Capture(window,output,"cleanup.png");
+            CheckPathInspection(window);Capture(window,output,"cleanup.png");
             if(window.FindName("ReviewButton") is not Button b||!b.IsEnabled)throw new InvalidOperationException("Review action should be enabled for synthetic selected files.");
             window.PrepareSnapshotReview();
             if(window.FindName("CleanButton") is not Button clean||clean.Visibility!=Visibility.Visible)throw new InvalidOperationException("Deletion action must appear only in review mode.");
             if(window.FindName("ReviewButton") is not Button review||review.Visibility!=Visibility.Collapsed)throw new InvalidOperationException("Review action must hide on confirmed-plan screen.");
-            Capture(window,output,"review.png");
+            CheckPathInspection(window);Capture(window,output,"review.png");
             window.SelectSnapshotTab(1);CheckProcessActions(window);Capture(window,output,"processes.png");
             window.SelectSnapshotTab(2);CheckStartupActions(window);Capture(window,output,"startup.png");
             window.SelectSnapshotTab(3);CheckSystemActions(window);Capture(window,output,"system-tools.png");
@@ -56,6 +56,8 @@ internal static class Program {
         Require(!disable.IsEnabled&&!enable.IsEnabled,"machine startup actions unavailable");
         grid.SelectedIndex=0;
         Require(disable.IsEnabled&&!enable.IsEnabled,"enabled user startup offers only disable");
+        grid.SelectedIndex=2;
+        Require(!disable.IsEnabled&&enable.IsEnabled,"backed-up user startup offers only re-enable");
     }
     static void CheckSystemActions(MainWindow window){
         foreach(var label in new[]{"Apply selected","Undo","Optimize selected","Flush DNS","Run SFC /scannow","DISM CheckHealth","DISM ScanHealth","RestoreHealth (offline source only)","Empty selected drive bin"})

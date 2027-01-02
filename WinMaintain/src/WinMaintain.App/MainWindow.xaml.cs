@@ -36,15 +36,22 @@ public partial class MainWindow : Window {
         DeliveryPanel.Visibility=admin?Visibility.Visible:Visibility.Collapsed;
         DevCaches.Checked+=Scope_Changed;DevCaches.Unchecked+=Scope_Changed;
         Bins.Checked+=Scope_Changed;Bins.Unchecked+=Scope_Changed;
-        DeliveryList.SelectionChanged+=(_,_)=>DeliverySize.Text=DeliveryList.SelectedItem is DeliveryJob j?"Estimated "+j.Size:"";
+        DeliveryList.SelectionChanged+=(_,_)=>{DeliverySize.Text=DeliveryList.SelectedItem is DeliveryJob j?"Estimated "+j.Size:"";UpdateActionAvailability();};
+        ProcessGrid.SelectionChanged+=(_,_)=>UpdateActionAvailability();
+        StartupGrid.SelectionChanged+=(_,_)=>UpdateActionAvailability();
+        RecycleList.SelectionChanged+=(_,_)=>UpdateActionAvailability();
+        PowerList.SelectionChanged+=(_,_)=>UpdateActionAvailability();
+        DriveList.SelectionChanged+=(_,_)=>UpdateActionAvailability();
+        RepairSource.TextChanged+=(_,_)=>UpdateActionAvailability();
         ResetPreview("Run a read-only scan to see eligible files.");
         if(screenshotMode){
             // CI-only fixture visual. No filesystem scan, journal or native operations.
             ModeText.Text="DEMO · SAMPLE DATA";PreviewRoot.IsHitTestVisible=false;
-            PopulateScreenshotFixture();return;
+            PopulateScreenshotFixture();UpdateActionAvailability();return;
         }
         try{state=new StateStore(paths);Log("WinMaintain 1.1 • "+(admin?"System":"User")+" preview. No network or telemetry.");Disk("Initial free disk space");}
         catch(Exception e){Log("Local journal unavailable. Setting changes disabled: "+e.Message);}
+        UpdateActionAvailability();
         timer.Tick+=(_,_)=>FlushLog();timer.Start();
         Closing+=(_,e)=>{if(cts!=null){e.Cancel=true;MessageBox.Show(this,"Wait for the current action to finish. Cancel is available during scan or file cleanup.");}else {try{SaveReport(false);}catch{}timer.Stop();}};
     }
@@ -79,6 +86,20 @@ public partial class MainWindow : Window {
         try{var start=new ProcessStartInfo(Environment.ProcessPath??throw new IOException("Cannot locate executable")){UseShellExecute=true,Verb="runas",WorkingDirectory=Environment.SystemDirectory};Process.Start(start);}
         catch(Exception ex){Log("Administrator window not opened: "+ex.Message);}
     }
+    // Availability is guidance only; the operation handlers still revalidate before touching Windows.
+    void UpdateActionAvailability(){
+        CloseProcButton.IsEnabled=EndProcButton.IsEnabled=!admin&&ProcessGrid.SelectedItem is ProcessRow {CanEnd:true};
+        bool journalAvailable=state!=null||screenshotMode;
+        DisableStartupButton.IsEnabled=!admin&&journalAvailable&&StartupGrid.SelectedItem is StartupEntry {CanToggle:true,Location:"User Run"};
+        EnableStartupButton.IsEnabled=!admin&&journalAvailable&&StartupGrid.SelectedItem is StartupEntry {CanToggle:true,Location:"User Run backup"};
+        EmptyBinButton.IsEnabled=!admin&&Bins.IsChecked==true&&RecycleList.SelectedItem is RecycleSummary {Count:>0};
+        DeliveryButton.IsEnabled=admin&&DeliveryList.SelectedItem is DeliveryJob;
+        PowerApplyButton.IsEnabled=admin&&journalAvailable&&PowerList.SelectedItem is PowerScheme;
+        PowerUndoButton.IsEnabled=admin&&journalAvailable;
+        OptimizeButton.IsEnabled=admin&&DriveList.SelectedItem is DriveMedia d&&(d.Type is "SSD" or "HDD")&&!string.IsNullOrWhiteSpace(d.Identity);
+        DnsButton.IsEnabled=SfcButton.IsEnabled=CheckButton.IsEnabled=HealthButton.IsEnabled=BrowseRepairButton.IsEnabled=admin;
+        RestoreButton.IsEnabled=admin&&!string.IsNullOrWhiteSpace(RepairSource.Text);
+    }
     void Scope_Changed(object sender,RoutedEventArgs e){
         if(!IsInitialized||screenshotMode)return;
         ResetPreview("Options changed. Scan again before selecting or cleaning.");
@@ -86,7 +107,7 @@ public partial class MainWindow : Window {
     }
     void ResetPreview(string hint){
         reviewed=null;scanReady=false;files=[];FilesGrid.ItemsSource=null;
-        CategoryList.ItemsSource=null;RecycleList.ItemsSource=null;DeliveryList.ItemsSource=null;
+        CategoryList.ItemsSource=null;RecycleList.ItemsSource=null;DeliveryList.ItemsSource=null;UpdateActionAvailability();
         SetReviewMode(false);
         Summary.Text=hint;PreviewCount.Text="—";PreviewSize.Text="—";SelectedSize.Text="0 B";SelectedCount.Text="0 files selected";
         EmptyTitle.Text="Ready to scan";EmptyHint.Text="Preview shows exact paths and estimated sizes. Choose only the files you understand.";EmptyState.Visibility=Visibility.Visible;ReviewButton.IsEnabled=false;SelectCategoryButton.IsEnabled=false;ClearButton.IsEnabled=false;
@@ -266,7 +287,7 @@ public partial class MainWindow : Window {
         scanReady=true;CategoryList.ItemsSource=new[]{"All categories"}.Concat(labels).ToArray();CategoryList.SelectedIndex=0;
         FilesGrid.ItemsSource=files;EmptyState.Visibility=Visibility.Collapsed;UpdateSummary();Status.Text="Sample UI · no real scan or deletion";
         ProcessGrid.ItemsSource=new[]{new ProcessRow(1234,"Browser",DateTime.UtcNow,"",12.5,524288000,20480,true),new ProcessRow(4321,"Editor",DateTime.UtcNow,"",3.1,310378496,4096,true),new ProcessRow(999,"Windows process",DateTime.UtcNow,"",0.7,83886080,0,false)};
-        StartupGrid.ItemsSource=new[]{new StartupEntry("Example desktop app","User Run","Enabled",true),new StartupEntry("Windows service","Machine Run 64-bit","Enabled",false)};
+        StartupGrid.ItemsSource=new[]{new StartupEntry("Example desktop app","User Run","Enabled",true),new StartupEntry("Windows service","Machine Run 64-bit","Enabled",false),new StartupEntry("Previously disabled user app","User Run backup","Disabled",true)};
         LogText.Text="[DEMO] Sample layout only; no real files or commands accessed.\r\n[DEMO] Preview ready. No files deleted.";
     }
     StateStore RequireState()=>state??throw new IOException("Local rollback journal unavailable.");
