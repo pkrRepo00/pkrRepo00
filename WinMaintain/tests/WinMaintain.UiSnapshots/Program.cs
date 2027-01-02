@@ -35,9 +35,25 @@ internal static class Program {
         int width=(int)Math.Ceiling(root.ActualWidth),height=(int)Math.Ceiling(root.ActualHeight);
         if(width<600||height<380)throw new InvalidOperationException($"Unexpected layout: {width}x{height}");
         // Render the actual live WPF client visual, not a design mock-up or screen scrape.
-        var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bitmap.Render(root);
+        // Drawing the root directly retains its parent-layout offset, clipping edges.
+        // Map its local bounds into an opaque client-area drawing instead.
+        int contentWidth=width,contentHeight=height;
+        const int margin=20;
+        width+=2*margin;height+=2*margin;
+        var drawing=new DrawingVisual();
+        using(var dc=drawing.RenderOpen()){
+            dc.DrawRectangle(window.Background,null,new Rect(0,0,width,height));
+            var brush=new VisualBrush(root){
+                ViewboxUnits=BrushMappingMode.Absolute,
+                Viewbox=new Rect(0,0,root.ActualWidth,root.ActualHeight),
+                Stretch=Stretch.Fill,
+                AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top
+            };
+            dc.DrawRectangle(brush,null,new Rect(margin,margin,contentWidth,contentHeight));
+        }
+        var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bitmap.Render(drawing);
         var pixels=new byte[width*height*4];bitmap.CopyPixels(pixels,width*4,0);
-        int colored=0;for(int i=0;i<pixels.Length;i+=4)if(pixels[i+3]>0&&(pixels[i]<220||pixels[i+1]<220||pixels[i+2]<220))colored++;
+        int colored=0;for(int i=0;i<pixels.Length;i+=4){if(pixels[i+3]!=255)throw new InvalidOperationException("Snapshot must be fully opaque");if(pixels[i]<220||pixels[i+1]<220||pixels[i+2]<220)colored++;}
         if(colored<width*height/200)throw new InvalidOperationException("Unexpected blank rendering");
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
         using var f=File.Create(Path.Combine(output,name));png.Save(f);
