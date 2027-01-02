@@ -1,7 +1,7 @@
 name: WinMaintain Windows build
 on:
   push:
-    branches: [ 'winmaintain/v1', 'winmaintain/v1.1' ]
+    branches: [ 'winmaintain/v1', 'winmaintain/v1.1', 'winmaintain/v1.2-agent-quality' ]
     paths:
       - 'WinMaintain/**'
       - '.github/workflows/winmaintain.yml'

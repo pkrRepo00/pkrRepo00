@@ -20,14 +20,52 @@ internal static class Program {
             if(window.FindName("CleanButton") is not Button clean||clean.Visibility!=Visibility.Visible)throw new InvalidOperationException("Deletion action must appear only in review mode.");
             if(window.FindName("ReviewButton") is not Button review||review.Visibility!=Visibility.Collapsed)throw new InvalidOperationException("Review action must hide on confirmed-plan screen.");
             Capture(window,output,"review.png");
-            window.SelectSnapshotTab(1);Capture(window,output,"processes.png");
-            window.SelectSnapshotTab(2);Capture(window,output,"startup.png");
-            window.SelectSnapshotTab(3);Capture(window,output,"system-tools.png");
+            window.SelectSnapshotTab(1);CheckProcessActions(window);Capture(window,output,"processes.png");
+            window.SelectSnapshotTab(2);CheckStartupActions(window);Capture(window,output,"startup.png");
+            window.SelectSnapshotTab(3);CheckSystemActions(window);Capture(window,output,"system-tools.png");
+            window.SelectSnapshotTab(0);CheckPathInspection(window);
             window.SelectSnapshotTab(4);Capture(window,output,"activity.png");
             window.Width=900;window.Height=640;window.SelectSnapshotTab(0);Capture(window,output,"minimum-size.png");
             Console.WriteLine("PASS: seven real WPF client-area snapshot renders with synthetic demo data; no OS action invoked.");
             return 0;
         }finally{window.Close();app.Shutdown();}
+    }
+    static Button FindButton(DependencyObject node,string label){
+        foreach(var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())
+            if(child is Button b&&Equals(b.Content,label))return b;
+            else try{return FindButton(child,label);}catch(InvalidOperationException){}
+        throw new InvalidOperationException($"Button not found: {label}");
+    }
+    static void Require(bool value,string reason){if(!value)throw new InvalidOperationException(reason);Console.WriteLine($"PASS: {reason}");}
+    static void CheckProcessActions(MainWindow window){
+        var grid=(DataGrid)window.FindName("ProcessGrid");
+        var close=FindButton(window,"Close selected app");var end=FindButton(window,"Force end selected app");
+        grid.SelectedIndex=-1;
+        Require(!close.IsEnabled&&!end.IsEnabled,"process actions unavailable without selection");
+        grid.SelectedIndex=2;
+        Require(!close.IsEnabled&&!end.IsEnabled,"protected process actions unavailable");
+        grid.SelectedIndex=0;
+        Require(close.IsEnabled&&end.IsEnabled,"eligible process actions available");
+    }
+    static void CheckStartupActions(MainWindow window){
+        var grid=(DataGrid)window.FindName("StartupGrid");
+        var disable=FindButton(window,"Disable selected");var enable=FindButton(window,"Re-enable selected");
+        grid.SelectedIndex=-1;
+        Require(!disable.IsEnabled&&!enable.IsEnabled,"startup actions unavailable without selection");
+        grid.SelectedIndex=1;
+        Require(!disable.IsEnabled&&!enable.IsEnabled,"machine startup actions unavailable");
+        grid.SelectedIndex=0;
+        Require(disable.IsEnabled&&!enable.IsEnabled,"enabled user startup offers only disable");
+    }
+    static void CheckSystemActions(MainWindow window){
+        foreach(var label in new[]{"Apply selected","Undo","Optimize selected","Flush DNS","Run SFC /scannow","DISM CheckHealth","DISM ScanHealth","RestoreHealth (offline source only)","Empty selected drive bin"})
+            Require(!FindButton(window,label).IsEnabled,$"normal preview disables unavailable action: {label}");
+    }
+    static void CheckPathInspection(MainWindow window){
+        var grid=(DataGrid)window.FindName("FilesGrid");grid.SelectedIndex=0;
+        var path=window.FindName("SelectedPath") as TextBox;
+        window.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+        Require(path!=null&&path.IsReadOnly&&path.Text==((WinMaintain.Core.Candidate)grid.SelectedItem).Path,"full selected file path is accessible without hover");
     }
     static void Capture(MainWindow window,string output,string name){
         window.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
