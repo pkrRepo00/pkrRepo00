@@ -35,23 +35,14 @@ internal static class Program {
         int width=(int)Math.Ceiling(root.ActualWidth),height=(int)Math.Ceiling(root.ActualHeight);
         if(width<600||height<380)throw new InvalidOperationException($"Unexpected layout: {width}x{height}");
         // Render the actual live WPF client visual, not a design mock-up or screen scrape.
-        // Drawing the root directly retains its parent-layout offset, clipping edges.
-        // Map its local bounds into an opaque client-area drawing instead.
-        int contentWidth=width,contentHeight=height;
-        const int margin=20;
-        width+=2*margin;height+=2*margin;
+        // The live root retains its layout offset (window margin). Include that
+        // full margin in the bitmap, and paint the window canvas before rendering.
+        width+=(int)Math.Ceiling(root.Margin.Left+root.Margin.Right);
+        height+=(int)Math.Ceiling(root.Margin.Top+root.Margin.Bottom);
         var drawing=new DrawingVisual();
-        using(var dc=drawing.RenderOpen()){
-            dc.DrawRectangle(window.Background,null,new Rect(0,0,width,height));
-            var brush=new VisualBrush(root){
-                ViewboxUnits=BrushMappingMode.Absolute,
-                Viewbox=new Rect(0,0,root.ActualWidth,root.ActualHeight),
-                Stretch=Stretch.Fill,
-                AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top
-            };
-            dc.DrawRectangle(brush,null,new Rect(margin,margin,contentWidth,contentHeight));
-        }
-        var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bitmap.Render(drawing);
+        using(var dc=drawing.RenderOpen())dc.DrawRectangle(window.Background,null,new Rect(0,0,width,height));
+        var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(drawing);bitmap.Render(root);
         var pixels=new byte[width*height*4];bitmap.CopyPixels(pixels,width*4,0);
         int colored=0;for(int i=0;i<pixels.Length;i+=4){if(pixels[i+3]!=255)throw new InvalidOperationException("Snapshot must be fully opaque");if(pixels[i]<220||pixels[i+1]<220||pixels[i+2]<220)colored++;}
         if(colored<width*height/200)throw new InvalidOperationException("Unexpected blank rendering");
